@@ -1,0 +1,13 @@
+{
+  "name": "vaultledger-finance",
+  "version": "1.0.0",
+  "description": "Full-stack personal & business financing web application with authentication, SQLite persistence, and AES-256-GCM encrypted sensitive data vault.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

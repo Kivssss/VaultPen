@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="VaultLedger — Authenticated personal and business financing platform with encrypted data vault." />
+  <title>VaultLedger — Secure Financing &amp; Treasury</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="toast-container" aria-live="polite"></div>
+
+  <!-- AUTH VIEW -->
+  <section id="auth-view" class="auth-shell">
+    <div class="auth-hero">
+      <div class="brand-lockup">
+        <div class="brand-mark">VL</div>
+        <div>
+          <span class="brand-name">VaultLedger</span>
+          <span class="brand-tag">FINANCING &amp; TREASURY</span>
+        </div>
+      </div>
+      <h1>Institutional-grade personal &amp; treasury finance, encrypted at rest.</h1>
+      <p class="hero-copy">
+        Unify checking, high-yield reserves, investments, budgets, and compound wealth forecasting
+        alongside an AES-256-GCM encrypted vault for critical financial records.
+      </p>
+      <div class="hero-features">
+        <div class="feature-pill">
+          <div class="pill-icon">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+          <div>
+            <strong>Hardened Session &amp; CSRF Defense</strong>
+            <span>Scrypt KDF, Strict HttpOnly cookies, CSRF tokens &amp; rate limiting</span>
+          </div>
+        </div>
+        <div class="feature-pill">
+          <div class="pill-icon">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          </div>
+          <div>
+            <strong>AES-256-GCM Encrypted Data Vault</strong>
+            <span>Wire routing, EIN/SSN tax IDs &amp; recovery keys auto-lock after 20s</span>
+          </div>
+        </div>
+        <div class="feature-pill">
+          <div class="pill-icon">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          </div>
+          <div>
+            <strong>Interactive Analytics &amp; Wealth Simulator</strong>
+            <span>Live cash-flow curves, category rings &amp; compound growth modeling</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="auth-panel">
+      <div class="auth-card">
+        <div class="auth-tabs" role="tablist">
+          <button id="tab-login" class="auth-tab active" type="button">Sign In</button>
+          <button id="tab-register" class="auth-tab" type="button">Create Account</button>
+        </div>
+
+        <form id="login-form" class="auth-form">
+          <div class="field">
+            <label for="login-email">Email Address</label>
+            <input id="login-email" type="email" required placeholder="you@company.com" autocomplete="email" />
+          </div>
+          <div class="field">
+            <label for="login-password">Password</label>
+            <input id="login-password" type="password" required placeholder="••••••••" autocomplete="current-password" />
+          </div>
+          <p id="login-error" class="form-error hidden"></p>
+          <button type="submit" class="btn btn-primary btn-full">Sign In to VaultLedger</button>
+          <div class="demo-box">
+            <div>
+              <span class="demo-label">Sandbox Workspace</span>
+              <code>demo@vaultledger.io / DemoPass123!</code>
+            </div>
+            <button id="demo-login-btn" type="button" class="btn btn-secondary btn-sm">Instant Demo</button>
+          </div>
+        </form>
+
+        <form id="register-form" class="auth-form hidden">
+          <div class="field">
+            <label for="reg-name">Full Name</label>
+            <input id="reg-name" type="text" required placeholder="Alex Mercer" autocomplete="name" />
+          </div>
+          <div class="field">
+            <label for="reg-email">Email Address</label>
+            <input id="reg-email" type="email" required placeholder="alex@company.com" autocomplete="email" />
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="reg-password">Password</label>
+              <input id="reg-password" type="password" required minlength="8" placeholder="8+ chars &amp; number/symbol" />
+            </div>
+            <div class="field">
+              <label for="reg-currency">Currency</label>
+              <select id="reg-currency">
+                <option value="USD">USD ($)</option>
+                <option value="EUR">EUR (€)</option>
+                <option value="GBP">GBP (£)</option>
+                <option value="SGD">SGD (S$)</option>
+                <option value="JPY">JPY (¥)</option>
+                <option value="CAD">CAD (C$)</option>
+              </select>
+            </div>
+          </div>
+          <div class="pw-meter" id="reg-pw-meter">
+            <div class="pw-bars">
+              <div class="pw-bar"></div><div class="pw-bar"></div><div class="pw-bar"></div><div class="pw-bar"></div>
+            </div>
+            <span class="pw-caption">Use 8+ characters with letters and a number or symbol</span>
+          </div>
+          <p id="register-error" class="form-error hidden"></p>
+          <button type="submit" class="btn btn-primary btn-full">Create Encrypted Workspace</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- APP SHELL -->
+  <div id="app-view" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <div class="brand-lockup compact">
+          <div class="brand-mark">VL</div>
+          <div>
+            <span class="brand-name">VaultLedger</span>
+            <span class="brand-tag">PRIVATE TREASURY</span>
+          </div>
+        </div>
+        <nav class="nav-list" id="sidebar-nav">
+          <button class="nav-item active" data-view="overview">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+            Overview
+          </button>
+          <button class="nav-item" data-view="accounts">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+            Accounts
+          </button>
+          <button class="nav-item" data-view="transactions">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            Transactions
+          </button>
+          <button class="nav-item" data-view="budgets">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+            Budgets &amp; Goals
+          </button>
+          <button class="nav-item" data-view="vault">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            Sensitive Vault
+          </button>
+          <button class="nav-item" data-view="audit">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            Security &amp; Audit
+          </button>
+          <button class="nav-item" data-view="settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            Settings
+          </button>
+        </nav>
+
+        <button id="open-cmd-btn" type="button" class="cmd-trigger">
+          <span>Quick Actions...</span>
+          <span class="kbd">Ctrl K</span>
+        </button>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="user-chip">
+          <div id="user-avatar" class="avatar">A</div>
+          <div class="user-meta">
+            <strong id="user-name-label">User</strong>
+            <span id="user-email-label">user@email.com</span>
+          </div>
+        </div>
+        <button id="logout-btn" class="btn btn-ghost btn-full btn-sm">Sign Out</button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <h2 id="view-title">Financial Overview</h2>
+          <p id="view-subtitle" class="subtitle">Real-time net worth, cash flow, and encrypted treasury</p>
+        </div>
+        <div class="topbar-actions">
+          <button id="privacy-toggle-btn" class="btn-icon" title="Toggle Privacy Blur (Ctrl+B)" aria-label="Toggle Privacy Mode">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+          <button id="theme-toggle-btn" class="btn-icon" title="Toggle Light / Dark Theme" aria-label="Toggle Theme">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/></svg>
+          </button>
+          <button id="open-transfer-btn" class="btn btn-secondary">Transfer Funds</button>
+          <button id="open-tx-btn" class="btn btn-primary">+ New Transaction</button>
+        </div>
+      </header>
+
+      <!-- OVERVIEW -->
+      <section id="view-overview" class="view-section">
+        <div class="kpi-grid">
+          <div class="kpi-card highlight">
+            <div class="kpi-top">
+              <span class="kpi-label">Net Worth</span>
+              <span class="badge income">Live</span>
+            </div>
+            <strong id="kpi-net-worth" class="kpi-value money-val">$0.00</strong>
+            <span id="kpi-vault-badge" class="kpi-sub">0 encrypted vault items</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Total Assets</span>
+            <strong id="kpi-assets" class="kpi-value money-val">$0.00</strong>
+            <span id="kpi-runway" class="kpi-sub">Liquid cash &amp; portfolio</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Total Liabilities</span>
+            <strong id="kpi-liabilities" class="kpi-value money-val">$0.00</strong>
+            <span class="kpi-sub">Credit cards &amp; credit lines</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Monthly Net Flow</span>
+            <strong id="kpi-cashflow" class="kpi-value money-val">$0.00</strong>
+            <span id="kpi-savings-rate" class="kpi-sub">0% savings rate this month</span>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h3>Cash Flow Performance</h3>
+              <div class="seg-group" id="chart-mode-toggle">
+                <button type="button" class="seg-btn active" data-chart-mode="area">Area Curve</button>
+                <button type="button" class="seg-btn" data-chart-mode="bars">Grouped Bars</button>
+              </div>
+            </div>
+            <div id="cashflow-chart" class="chart-box"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Monthly Expense Allocation</h3>
+              <span id="current-month-label" class="badge"></span>
+            </div>
+            <div id="category-breakdown-wrap" class="donut-layout">
+              <div class="donut-wrap" id="expense-donut"></div>
+              <div id="category-breakdown" class="breakdown-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Wealth & Treasury Simulator -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>Interactive Compound Wealth &amp; Treasury Simulator</h3>
+              <span class="muted">Project portfolio growth from your current net worth</span>
+            </div>
+            <span class="badge income">Interactive Forecast</span>
+          </div>
+          <div class="sim-grid">
+            <div class="sim-controls">
+              <div class="sim-row">
+                <label for="sim-monthly">
+                  <span>Monthly Contribution</span>
+                  <strong id="sim-monthly-val" class="money-val">$2,500</strong>
+                </label>
+                <input id="sim-monthly" type="range" min="0" max="15000" step="250" value="2500" />
+              </div>
+              <div class="sim-row">
+                <label for="sim-apy">
+                  <span>Expected Annual Yield (APY)</span>
+                  <strong id="sim-apy-val">7.5%</strong>
+                </label>
+                <input id="sim-apy" type="range" min="1" max="15" step="0.5" value="7.5" />
+              </div>
+              <div class="sim-row">
+                <label for="sim-years">
+                  <span>Time Horizon</span>
+                  <strong id="sim-years-val">10 Years</strong>
+                </label>
+                <input id="sim-years" type="range" min="1" max="30" step="1" value="10" />
+              </div>
+            </div>
+            <div>
+              <div class="sim-summary">
+                <div class="sim-stat">
+                  <span>Projected Balance</span>
+                  <strong id="sim-total" class="money-val">$0</strong>
+                </div>
+                <div class="sim-stat">
+                  <span>Total Principal</span>
+                  <strong id="sim-principal" class="money-val">$0</strong>
+                </div>
+                <div class="sim-stat">
+                  <span>Compound Yield</span>
+                  <strong id="sim-gain" class="amt-pos money-val">$0</strong>
+                </div>
+              </div>
+              <div id="sim-chart"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h3>Recent Transactions</h3>
+              <button class="btn btn-link" data-jump="transactions">View full ledger &rarr;</button>
+            </div>
+            <div id="overview-recent-tx" class="table-wrap"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Financial Goals</h3>
+              <button class="btn btn-link" data-jump="budgets">Manage targets &rarr;</button>
+            </div>
+            <div id="overview-goals" class="goals-mini-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ACCOUNTS -->
+      <section id="view-accounts" class="view-section hidden">
+        <div class="section-bar">
+          <p class="muted">Connected checking, treasury savings, brokerage, credit, and loan accounts.</p>
+          <button id="open-account-btn" class="btn btn-primary">+ Add Account</button>
+        </div>
+        <div id="accounts-grid" class="cards-grid"></div>
+      </section>
+
+      <!-- TRANSACTIONS -->
+      <section id="view-transactions" class="view-section hidden">
+        <div class="filter-bar card">
+          <input id="tx-search" type="search" placeholder="Search merchant, category, or memo..." />
+          <select id="tx-filter-type">
+            <option value="">All Types</option>
+            <option value="income">Income</option>
+            <option value="expense">Expense</option>
+            <option value="transfer">Transfer</option>
+          </select>
+          <select id="tx-filter-account">
+            <option value="">All Accounts</option>
+          </select>
+          <a href="/api/export/transactions.csv" class="btn btn-secondary">Export CSV</a>
+        </div>
+        <div class="card">
+          <div id="transactions-table" class="table-wrap"></div>
+        </div>
+      </section>
+
+      <!-- BUDGETS & GOALS -->
+      <section id="view-budgets" class="view-section hidden">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h3>Monthly Category Budgets</h3>
+              <button id="open-budget-btn" class="btn btn-sm btn-primary">+ Set Budget</button>
+            </div>
+            <div id="budgets-list" class="stack-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Savings &amp; Reserve Goals</h3>
+              <button id="open-goal-btn" class="btn btn-sm btn-primary">+ New Goal</button>
+            </div>
+            <div id="goals-list" class="stack-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SENSITIVE VAULT -->
+      <section id="view-vault" class="view-section hidden">
+        <div class="vault-banner">
+          <div>
+            <strong>AES-256-GCM Encrypted Data Vault</strong>
+            <p>
+              Store critical bank wire instructions, EIN/SSN tax IDs, corporate card PINs, and cold-storage recovery keys.
+              Plaintext never touches SQLite; revealed secrets auto-lock after 20 seconds and log to your audit trail.
+            </p>
+          </div>
+          <button id="open-vault-btn" class="btn btn-primary">+ Store Encrypted Record</button>
+        </div>
+        <div class="section-bar">
+          <div class="seg-group" id="vault-cat-filter">
+            <button type="button" class="seg-btn active" data-vcat="">All</button>
+            <button type="button" class="seg-btn" data-vcat="bank_wire">Bank &amp; Wire</button>
+            <button type="button" class="seg-btn" data-vcat="tax_id">Tax ID</button>
+            <button type="button" class="seg-btn" data-vcat="card_pin">Card &amp; PIN</button>
+            <button type="button" class="seg-btn" data-vcat="recovery">Recovery</button>
+            <button type="button" class="seg-btn" data-vcat="legal">Legal</button>
+          </div>
+        </div>
+        <div id="vault-grid" class="cards-grid"></div>
+      </section>
+
+      <!-- SECURITY & AUDIT -->
+      <section id="view-audit" class="view-section hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>Active Authenticated Sessions</h3>
+              <span class="muted">Devices currently signed in to your VaultLedger account</span>
+            </div>
+            <button id="revoke-sessions-btn" class="btn btn-secondary btn-sm">Sign Out Other Sessions</button>
+          </div>
+          <div id="sessions-table" class="table-wrap"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>Security &amp; Data Access Audit Trail</h3>
+            <input id="audit-filter-input" type="search" placeholder="Filter action (e.g. VAULT, LOGIN)..." style="max-width:240px;" />
+          </div>
+          <div id="audit-table" class="table-wrap"></div>
+        </div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section id="view-settings" class="view-section hidden">
+        <div class="grid-2">
+          <form id="profile-form" class="card stack-form">
+            <h3>Profile &amp; Preferences</h3>
+            <div class="field">
+              <label for="set-name">Full Name</label>
+              <input id="set-name" type="text" required />
+            </div>
+            <div class="field">
+              <label for="set-currency">Display Currency</label>
+              <select id="set-currency">
+                <option value="USD">USD ($)</option>
+                <option value="EUR">EUR (€)</option>
+                <option value="GBP">GBP (£)</option>
+                <option value="SGD">SGD (S$)</option>
+                <option value="JPY">JPY (¥)</option>
+                <option value="CAD">CAD (C$)</option>
+              </select>
+            </div>
+            <button type="submit" class="btn btn-primary">Save Profile</button>
+          </form>
+
+          <form id="password-form" class="card stack-form">
+            <h3>Rotate Account Password</h3>
+            <p class="muted">Rotating your password automatically revokes all other active sessions.</p>
+            <div class="field">
+              <label for="cur-password">Current Password</label>
+              <input id="cur-password" type="password" required />
+            </div>
+            <div class="field">
+              <label for="new-password">New Password (8+ chars &amp; number/symbol)</label>
+              <input id="new-password" type="password" required minlength="8" />
+            </div>
+            <button type="submit" class="btn btn-secondary">Update Password</button>
+          </form>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-title">Modal</h3>
+        <button id="modal-close" type="button" class="btn-icon" aria-label="Close">&times;</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
