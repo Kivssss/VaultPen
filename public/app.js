@@ -96,7 +96,9 @@ async function api(url, options = {}) {
       state.csrfToken = '';
       showAuth();
     }
-    throw new Error(data.error || `Request failed (${res.status})`);
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.code = data.code;
+    throw err;
   }
   return data;
 }
@@ -842,7 +844,11 @@ function renderVault() {
 
         toast('Decrypted (auto-locks in 20s)');
       } catch (err) {
-        toast(err.message, true);
+        if (err.code === 'VAULT_LOCKED') {
+          openVaultUnlockModal(() => btn.click());
+        } else {
+          toast(err.message, true);
+        }
       }
     });
   });
@@ -1059,6 +1065,32 @@ function openEditAccountModal(acc) {
   );
 }
 
+function openVaultUnlockModal(onUnlocked) {
+  openModal(
+    'Unlock Vault',
+    `<form id="vault-unlock-form" class="stack-form">
+      <div class="field"><label for="vault-unlock-pw">Confirm your password to decrypt vault records</label>
+        <input id="vault-unlock-pw" type="password" autocomplete="current-password" required />
+      </div>
+      <button type="submit" class="btn btn-primary">Unlock for 5 minutes</button>
+    </form>`,
+    (body) => {
+      const input = body.querySelector('#vault-unlock-pw');
+      input.focus();
+      body.querySelector('#vault-unlock-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await api('/api/vault/unlock', { method: 'POST', body: JSON.stringify({ password: input.value }) });
+          closeModal();
+          onUnlocked();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    }
+  );
+}
+
 function openEditVaultModal(item) {
   openModal(
     'Edit Encrypted Record',
@@ -1267,6 +1299,14 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
     document.getElementById('login-password').value
   );
 });
+
+// Only advertise the demo login when the server actually seeds it (never in production).
+fetch('/api/health')
+  .then((r) => r.json())
+  .then((h) => {
+    if (h.demoEnabled) document.getElementById('demo-box').classList.remove('hidden');
+  })
+  .catch(() => {});
 
 document.getElementById('demo-login-btn').addEventListener('click', () => {
   performLogin('demo@vaultledger.io', 'DemoPass123!');

@@ -169,6 +169,14 @@ async function runTests() {
     });
     assert.equal(rotateRes.status, 200);
 
+    const lockedReveal = await req(`/api/vault/${vaultId}/reveal`, { method: 'POST' });
+    assert.equal(lockedReveal.status, 403, 'Reveal must require a vault unlock');
+    assert.equal(lockedReveal.json.code, 'VAULT_LOCKED');
+    const badUnlock = await req('/api/vault/unlock', { method: 'POST', body: JSON.stringify({ password: 'wrong-pass-1' }) });
+    assert.equal(badUnlock.status, 400);
+    const unlock = await req('/api/vault/unlock', { method: 'POST', body: JSON.stringify({ password: 'StrongPassword123!' }) });
+    assert.equal(unlock.status, 200);
+
     const revealed = await req(`/api/vault/${vaultId}/reveal`, { method: 'POST' });
     assert.equal(revealed.status, 200);
     assert.equal(revealed.json.secretValue, secret2);
@@ -181,6 +189,26 @@ async function runTests() {
     const logs = await req('/api/audit-logs?filter=VAULT');
     assert.equal(logs.status, 200);
     assert.ok(logs.json.logs.some((l) => l.action === 'VAULT_ITEM_REVEALED'));
+
+    // 9b. Oversized vault secret rejected on update too
+    const vaultList = await req('/api/vault');
+    const someVaultId = vaultList.json.items[0].id;
+    const bigPatch = await req(`/api/vault/${someVaultId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ secretValue: 'x'.repeat(8001) }),
+    });
+    assert.equal(bigPatch.status, 400);
+
+    // 9c. Current-password guessing on change-password is rate limited
+    let pwLimited = false;
+    for (let i = 0; i < 7; i++) {
+      const r = await req('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword: 'Nope12345!', newPassword: 'AnotherPass123!' }),
+      });
+      if (r.status === 429) { pwLimited = true; break; }
+    }
+    assert.ok(pwLimited, 'Repeated wrong current passwords must trigger HTTP 429');
 
     // 10. Logout & Brute-Force Rate Limit Check
     const logout = await req('/api/auth/logout', { method: 'POST' });
@@ -199,6 +227,25 @@ async function runTests() {
       }
     }
     assert.ok(hitRateLimit, 'Brute-force login attempts must trigger HTTP 429');
+
+    // 11. Production refuses to start without a real master key, and never seeds the demo account
+    const { spawnSync } = require('node:child_process');
+    const os = require('node:os');
+    const path = require('node:path');
+    const fs = require('node:fs');
+    const prodDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vl-prod-'));
+    const runProd = (extraEnv) =>
+      spawnSync(process.execPath, ['-e', "const {db}=require('./db');console.log(db.prepare(\"SELECT COUNT(*) c FROM users WHERE email='demo@vaultledger.io'\").get().c)"], {
+        cwd: __dirname,
+        env: { ...process.env, NODE_ENV: 'production', DATA_DIR: prodDir, VAULT_MASTER_KEY: '', ...extraEnv },
+        encoding: 'utf8',
+      });
+    assert.notEqual(runProd({}).status, 0, 'Production without VAULT_MASTER_KEY must fail');
+    assert.notEqual(runProd({ VAULT_MASTER_KEY: 'replace-with-32-byte-random-secret-in-production' }).status, 0);
+    const okRun = runProd({ VAULT_MASTER_KEY: 'a-real-long-random-test-secret' });
+    assert.equal(okRun.status, 0, okRun.stderr);
+    assert.equal(okRun.stdout.trim(), '0', 'Demo account must not be seeded in production');
+    fs.rmSync(prodDir, { recursive: true, force: true });
 
     resetRateLimits();
     console.log('ALL SECURITY & LEDGER TESTS PASSED');
