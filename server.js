@@ -25,6 +25,7 @@ const VALID_ACCOUNT_TYPES = new Set(['checking', 'savings', 'investment', 'credi
 const VALID_VAULT_CATEGORIES = new Set(['bank_wire', 'tax_id', 'card_pin', 'recovery', 'legal']);
 const MAX_VAULT_SECRET_LENGTH = 8000;
 const MAX_ABS_BALANCE = 1e11;
+const VAULT_UNLOCK_MINUTES = 5;
 // Verified against when the email is unknown, so a miss costs the same scrypt time as a wrong password.
 const DUMMY_PASSWORD_HASH = hashPassword(crypto.randomBytes(16).toString('hex'));
 
@@ -194,7 +195,7 @@ function authenticate(req) {
   const row = db
     .prepare(
       `SELECT u.id, u.full_name, u.email, u.currency, u.created_at,
-              s.expires_at, s.csrf_token, s.token_hash
+              s.expires_at, s.csrf_token, s.token_hash, s.vault_unlocked_until
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ?`
@@ -1154,6 +1155,29 @@ async function handleApi(req, res, urlObj) {
     return sendJson(res, 201, { id: Number(resDb.lastInsertRowid) });
   }
 
+  // Step-up auth: a session cookie alone can't decrypt the vault; the password must be re-entered.
+  if (method === 'POST' && pathname === '/api/vault/unlock') {
+    const uLimit = checkRateLimit(`vault-unlock:${user.id}`, 5, 15 * 60 * 1000);
+    if (!uLimit.allowed) {
+      return sendJson(
+        res,
+        429,
+        { error: 'Too many vault unlock attempts. Please try again later.' },
+        { 'Retry-After': String(uLimit.retryAfterSec) }
+      );
+    }
+    const body = await readJsonBody(req);
+    const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(user.id);
+    if (!verifyPassword(String(body.password || ''), row.password_hash)) {
+      logAudit(user.id, user.email, 'VAULT_UNLOCK_FAILED', 'Incorrect password', ip);
+      return sendJson(res, 400, { error: 'Incorrect password.' });
+    }
+    const until = new Date(Date.now() + VAULT_UNLOCK_MINUTES * 60 * 1000).toISOString();
+    db.prepare('UPDATE sessions SET vault_unlocked_until = ? WHERE token_hash = ?').run(until, user.token_hash);
+    logAudit(user.id, user.email, 'VAULT_UNLOCKED', `Vault unlocked for ${VAULT_UNLOCK_MINUTES} minutes`, ip);
+    return sendJson(res, 200, { unlockedUntil: until });
+  }
+
   const vaultRevealMatch = pathname.match(/^\/api\/vault\/(\d+)\/reveal$/);
   if (method === 'POST' && vaultRevealMatch) {
     const vLimit = checkRateLimit(`vault-reveal:${user.id}`, 25, 5 * 60 * 1000);
@@ -1164,6 +1188,10 @@ async function handleApi(req, res, urlObj) {
         { error: 'Too many vault decryption requests. Please wait briefly.' },
         { 'Retry-After': String(vLimit.retryAfterSec) }
       );
+    }
+
+    if (!user.vault_unlocked_until || new Date(user.vault_unlocked_until) <= new Date()) {
+      return sendJson(res, 403, { error: 'Re-enter your password to unlock the vault.', code: 'VAULT_LOCKED' });
     }
 
     const id = Number(vaultRevealMatch[1]);

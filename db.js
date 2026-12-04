@@ -222,6 +222,7 @@ ensureColumn('sessions', 'csrf_token', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('sessions', 'ip_address', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('sessions', 'user_agent', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('sessions', 'last_seen_at', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('sessions', 'vault_unlocked_until', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('transactions', 'direction', 'INTEGER NOT NULL DEFAULT -1');
 ensureColumn('transactions', 'transfer_group', 'TEXT DEFAULT NULL');
 

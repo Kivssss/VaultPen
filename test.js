@@ -169,6 +169,14 @@ async function runTests() {
     });
     assert.equal(rotateRes.status, 200);
 
+    const lockedReveal = await req(`/api/vault/${vaultId}/reveal`, { method: 'POST' });
+    assert.equal(lockedReveal.status, 403, 'Reveal must require a vault unlock');
+    assert.equal(lockedReveal.json.code, 'VAULT_LOCKED');
+    const badUnlock = await req('/api/vault/unlock', { method: 'POST', body: JSON.stringify({ password: 'wrong-pass-1' }) });
+    assert.equal(badUnlock.status, 400);
+    const unlock = await req('/api/vault/unlock', { method: 'POST', body: JSON.stringify({ password: 'StrongPassword123!' }) });
+    assert.equal(unlock.status, 200);
+
     const revealed = await req(`/api/vault/${vaultId}/reveal`, { method: 'POST' });
     assert.equal(revealed.status, 200);
     assert.equal(revealed.json.secretValue, secret2);
