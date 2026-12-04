@@ -13,6 +13,7 @@ const {
   decryptSecret,
   pruneExpiredSessions,
   logAudit,
+  DEMO_ENABLED,
 } = require('./db');
 
 const PORT = Number(process.env.PORT || 3456);
@@ -22,6 +23,10 @@ const SESSION_TTL_DAYS = 7;
 const VALID_CURRENCIES = new Set(['USD', 'EUR', 'GBP', 'SGD', 'JPY', 'CAD', 'AUD']);
 const VALID_ACCOUNT_TYPES = new Set(['checking', 'savings', 'investment', 'credit', 'loan']);
 const VALID_VAULT_CATEGORIES = new Set(['bank_wire', 'tax_id', 'card_pin', 'recovery', 'legal']);
+const MAX_VAULT_SECRET_LENGTH = 8000;
+const MAX_ABS_BALANCE = 1e11;
+// Verified against when the email is unknown, so a miss costs the same scrypt time as a wrong password.
+const DUMMY_PASSWORD_HASH = hashPassword(crypto.randomBytes(16).toString('hex'));
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -83,7 +88,9 @@ function isSecureRequest(req) {
 
 function getClientIp(req) {
   if (process.env.TRUST_PROXY === '1' && req.headers['x-forwarded-for']) {
-    return String(req.headers['x-forwarded-for']).split(',')[0].trim();
+    // The trusted proxy appends the real client IP last; earlier entries are client-controlled.
+    const hops = String(req.headers['x-forwarded-for']).split(',').map((h) => h.trim()).filter(Boolean);
+    if (hops.length) return hops[hops.length - 1];
   }
   return String(req.socket?.remoteAddress || '127.0.0.1');
 }
@@ -487,11 +494,7 @@ async function handleApi(req, res, urlObj) {
 
   // Health check
   if (method === 'GET' && pathname === '/api/health') {
-    return sendJson(res, 200, {
-      status: 'ok',
-      uptimeSeconds: Math.floor(process.uptime()),
-      timestamp: new Date().toISOString(),
-    });
+    return sendJson(res, 200, { status: 'ok', demoEnabled: DEMO_ENABLED });
   }
 
   // Baseline IP rate limit across API
@@ -571,8 +574,10 @@ async function handleApi(req, res, urlObj) {
       );
     }
 
-    const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-    if (!user || !verifyPassword(password, user.password_hash)) {
+    const found = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    const user = found && (DEMO_ENABLED || email !== 'demo@vaultledger.io') ? found : null;
+    const passwordOk = verifyPassword(password, user ? user.password_hash : DUMMY_PASSWORD_HASH);
+    if (!user || !passwordOk) {
       logAudit(user ? user.id : null, email, 'LOGIN_FAILED', 'Invalid email or password', ip);
       return sendJson(res, 401, { error: 'Invalid email or password.' });
     }
@@ -656,6 +661,17 @@ async function handleApi(req, res, urlObj) {
     const pwErr = validatePasswordStrength(newPassword);
     if (pwErr) return sendJson(res, 400, { error: pwErr });
 
+    // Stops a stolen session from brute-forcing the current password.
+    const pwLimit = checkRateLimit(`change-pw:${user.id}`, 5, 15 * 60 * 1000);
+    if (!pwLimit.allowed) {
+      return sendJson(
+        res,
+        429,
+        { error: 'Too many password change attempts. Please try again later.' },
+        { 'Retry-After': String(pwLimit.retryAfterSec) }
+      );
+    }
+
     const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(user.id);
     if (!verifyPassword(currentPassword, row.password_hash)) {
       logAudit(user.id, user.email, 'PASSWORD_CHANGE_FAILED', 'Incorrect current password', ip);
@@ -723,7 +739,7 @@ async function handleApi(req, res, urlObj) {
 
     if (!name || !institution) return sendJson(res, 400, { error: 'Account name and institution are required.' });
     if (!VALID_ACCOUNT_TYPES.has(type)) return sendJson(res, 400, { error: 'Invalid account type.' });
-    if (!Number.isFinite(balance) || Math.abs(balance) > 1e11) return sendJson(res, 400, { error: 'Invalid balance.' });
+    if (!Number.isFinite(balance) || Math.abs(balance) > MAX_ABS_BALANCE) return sendJson(res, 400, { error: 'Invalid balance.' });
     if (!Number.isFinite(apyOrApr) || apyOrApr < 0 || apyOrApr > 100) {
       return sendJson(res, 400, { error: 'APY/APR must be between 0 and 100%.' });
     }
@@ -757,7 +773,10 @@ async function handleApi(req, res, urlObj) {
     const apyOrApr = body.apyOrApr !== undefined ? roundMoney(Number(body.apyOrApr)) : existing.apy_or_apr;
 
     if (!name || !institution) return sendJson(res, 400, { error: 'Account name and institution are required.' });
-    if (!Number.isFinite(balance) || !Number.isFinite(apyOrApr)) return sendJson(res, 400, { error: 'Invalid numeric fields.' });
+    if (!Number.isFinite(balance) || Math.abs(balance) > MAX_ABS_BALANCE) return sendJson(res, 400, { error: 'Invalid balance.' });
+    if (!Number.isFinite(apyOrApr) || apyOrApr < 0 || apyOrApr > 100) {
+      return sendJson(res, 400, { error: 'APY/APR must be between 0 and 100%.' });
+    }
 
     db.prepare(
       `UPDATE accounts
@@ -1116,7 +1135,7 @@ async function handleApi(req, res, urlObj) {
     if (!title || !secretValue) {
       return sendJson(res, 400, { error: 'Title and secret data are required.' });
     }
-    if (secretValue.length > 8000) {
+    if (secretValue.length > MAX_VAULT_SECRET_LENGTH) {
       return sendJson(res, 400, { error: 'Secret value exceeds maximum allowed length.' });
     }
     if (!VALID_VAULT_CATEGORIES.has(category)) {
@@ -1169,6 +1188,9 @@ async function handleApi(req, res, urlObj) {
     const newSecret = body.secretValue ? String(body.secretValue).trim() : '';
 
     if (!title) return sendJson(res, 400, { error: 'Title is required.' });
+    if (newSecret.length > MAX_VAULT_SECRET_LENGTH) {
+      return sendJson(res, 400, { error: 'Secret value exceeds maximum allowed length.' });
+    }
     const payload = newSecret ? encryptSecret(newSecret) : item.encrypted_payload;
 
     db.prepare(

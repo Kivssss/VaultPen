@@ -20,12 +20,22 @@ function roundMoney(value) {
   return Math.round((num + Number.EPSILON) * 100) / 100;
 }
 
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const PLACEHOLDER_MASTER_KEY = 'replace-with-32-byte-random-secret-in-production';
+
 function getOrCreateVaultKey() {
   if (process.env.VAULT_MASTER_KEY) {
     if (process.env.VAULT_MASTER_KEY.length < 16) {
       throw new Error('VAULT_MASTER_KEY must be at least 16 characters long.');
     }
+    if (process.env.VAULT_MASTER_KEY === PLACEHOLDER_MASTER_KEY) {
+      throw new Error('VAULT_MASTER_KEY is still the .env.example placeholder. Set a real random secret.');
+    }
     return crypto.scryptSync(process.env.VAULT_MASTER_KEY, 'vaultledger-master-kdf-v1', 32);
+  }
+  // A key file next to the DB means one stolen volume exposes both; never allow it in production.
+  if (IS_PRODUCTION) {
+    throw new Error('VAULT_MASTER_KEY is required when NODE_ENV=production.');
   }
   if (fs.existsSync(KEY_PATH)) {
     const hex = fs.readFileSync(KEY_PATH, 'utf8').trim();
@@ -376,11 +386,19 @@ function seedDemoUser() {
   logAudit(userId, 'demo@vaultledger.io', 'ACCOUNT_SEEDED', 'Demo financial workspace initialized', '127.0.0.1');
 }
 
+// The demo account has a published password, so it must never exist on a real deployment.
+const DEMO_ENABLED = !IS_PRODUCTION && process.env.DISABLE_DEMO !== '1';
+
 pruneExpiredSessions();
-seedDemoUser();
+if (DEMO_ENABLED) {
+  seedDemoUser();
+} else if (db.prepare('SELECT 1 FROM users WHERE email = ?').get('demo@vaultledger.io')) {
+  console.warn('WARNING: demo@vaultledger.io exists in this database. Delete it: its password is public.');
+}
 
 module.exports = {
   db,
+  DEMO_ENABLED,
   roundMoney,
   hashPassword,
   verifyPassword,
