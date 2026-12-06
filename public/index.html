@@ -384,7 +384,10 @@
               Plaintext never touches SQLite; revealed secrets auto-lock after 20 seconds and log to your audit trail.
             </p>
           </div>
-          <button id="open-vault-btn" class="btn btn-primary">+ Store Encrypted Record</button>
+          <div class="vault-banner-actions">
+            <button id="lock-vault-btn" class="btn btn-secondary">Lock Vault</button>
+            <button id="open-vault-btn" class="btn btn-primary">+ Store Encrypted Record</button>
+          </div>
         </div>
         <div class="section-bar">
           <div class="seg-group" id="vault-cat-filter">

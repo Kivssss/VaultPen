@@ -891,7 +891,7 @@ function renderSessions() {
   }
   wrap.innerHTML = `
     <table>
-      <thead><tr><th>Client / Platform</th><th>IP Address</th><th>Last Active (UTC)</th><th>Status</th></tr></thead>
+      <thead><tr><th>Client / Platform</th><th>IP Address</th><th>Last Active (UTC)</th><th>Status</th><th></th></tr></thead>
       <tbody>
         ${state.sessions
           .map(
@@ -901,11 +901,28 @@ function renderSessions() {
             <td class="muted">${esc(s.ipAddress)}</td>
             <td class="muted">${esc(s.lastSeenAt)}</td>
             <td>${s.isCurrent ? '<span class="badge income">Current Session</span>' : '<span class="badge">Active</span>'}</td>
+            <td class="td-actions">${
+              s.isCurrent
+                ? ''
+                : `<button class="btn btn-ghost btn-sm" data-revoke-session="${esc(s.id)}">Revoke</button>`
+            }</td>
           </tr>`
           )
           .join('')}
       </tbody>
     </table>`;
+
+  wrap.querySelectorAll('[data-revoke-session]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await api(`/api/sessions/${btn.dataset.revokeSession}`, { method: 'DELETE' });
+        toast('Session revoked');
+        refreshCurrentView();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  });
 }
 
 function renderAuditLogs() {
@@ -1555,6 +1572,17 @@ document.getElementById('open-goal-btn').addEventListener('click', () => {
       });
     }
   );
+});
+
+document.getElementById('lock-vault-btn').addEventListener('click', async () => {
+  try {
+    await api('/api/vault/lock', { method: 'POST' });
+    clearVaultTimers();
+    renderVault();
+    toast('Vault locked');
+  } catch (err) {
+    toast(err.message, true);
+  }
 });
 
 document.getElementById('open-vault-btn').addEventListener('click', () => {
