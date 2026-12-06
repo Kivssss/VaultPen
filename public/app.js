@@ -856,8 +856,12 @@ function renderVault() {
   grid.querySelectorAll('[data-copy-vault]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const box = document.getElementById(`secret-box-${btn.dataset.copyVault}`);
-      await navigator.clipboard.writeText(box.textContent);
-      toast('Secret copied to clipboard');
+      const copied = box.textContent;
+      await navigator.clipboard.writeText(copied);
+      toast('Secret copied (clipboard clears in 20s)');
+      setTimeout(() => {
+        navigator.clipboard.writeText('').catch(() => {});
+      }, 20000);
     });
   });
 

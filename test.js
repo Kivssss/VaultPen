@@ -181,10 +181,70 @@ async function runTests() {
     assert.equal(revealed.status, 200);
     assert.equal(revealed.json.secretValue, secret2);
 
-    // 9. Active Sessions & Audit Log
+    // 8b. Vault AAD binding & manual lock
+    const { decryptSecret } = require('./db');
+    const aadRow = db.prepare('SELECT user_id, encrypted_payload FROM vault_items WHERE id = ?').get(vaultId);
+    assert.throws(() => decryptSecret(aadRow.encrypted_payload, aadRow.user_id + 999), 'Wrong AAD user_id must fail decryption');
+
+    const lockRes = await req('/api/vault/lock', { method: 'POST' });
+    assert.equal(lockRes.status, 200);
+    const afterLockReveal = await req(`/api/vault/${vaultId}/reveal`, { method: 'POST' });
+    assert.equal(afterLockReveal.status, 403);
+    assert.equal(afterLockReveal.json.code, 'VAULT_LOCKED');
+
+    // 8c. Account deletion reverses paired transfer legs
+    const tr2 = await req('/api/transfers', {
+      method: 'POST',
+      body: JSON.stringify({ fromAccountId: primaryId, toAccountId: savingsId, amount: 250 }),
+    });
+    assert.equal(tr2.status, 201);
+    const delSavings = await req(`/api/accounts/${savingsId}`, { method: 'DELETE' });
+    assert.equal(delSavings.status, 200);
+    const accsAfterDel = await req('/api/accounts');
+    const pBalAfterDel = accsAfterDel.json.accounts.find((a) => a.id === primaryId).balance;
+    assert.equal(pBalAfterDel, 2500.55, 'Deleting transfer destination account must reverse source balance');
+
+    // 8d. Cross-user IDOR isolation
+    const userBEmail = `idor_${Date.now()}@vaultledger.io`;
+    const regB = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fullName: 'Other User', email: userBEmail, password: 'StrongPassword123!' }),
+    });
+    assert.equal(regB.status, 201);
+    const cookieB = regB.headers.get('set-cookie').split(';')[0];
+    const csrfB = (await regB.json()).csrfToken;
+    const reqB = (path, method = 'GET', body = null) =>
+      fetch(`${baseUrl}${path}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', Cookie: cookieB, 'X-CSRF-Token': csrfB },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+    assert.equal((await reqB(`/api/accounts/${primaryId}`, 'PATCH', { name: 'Hacked' })).status, 404);
+    assert.equal((await reqB(`/api/accounts/${primaryId}`, 'DELETE')).status, 404);
+    assert.equal((await reqB(`/api/transactions/${inc.json.transaction.id}`, 'DELETE')).status, 404);
+    assert.equal((await reqB(`/api/vault/${vaultId}`, 'PATCH', { title: 'Hacked' })).status, 404);
+    assert.equal((await reqB('/api/vault/unlock', 'POST', { password: 'StrongPassword123!' })).status, 200);
+    assert.equal((await reqB(`/api/vault/${vaultId}/reveal`, 'POST')).status, 404);
+
+    // 9. Active Sessions, Per-Session Revocation & Audit Log
+    const secondLogin = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: testEmail, password: 'StrongPassword123!' }),
+    });
+    assert.equal(secondLogin.status, 200);
+    const secondCookie = secondLogin.headers.get('set-cookie').split(';')[0];
+
     const sessRes = await req('/api/sessions');
     assert.equal(sessRes.status, 200);
     assert.ok(sessRes.json.sessions.some((s) => s.isCurrent));
+    const otherSess = sessRes.json.sessions.find((s) => !s.isCurrent);
+    assert.ok(otherSess, 'Second login should appear as non-current session');
+    const revokeOne = await req(`/api/sessions/${otherSess.id}`, { method: 'DELETE' });
+    assert.equal(revokeOne.status, 200);
+    const afterRevokeCheck = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: secondCookie } });
+    assert.equal(afterRevokeCheck.status, 401, 'Revoked session must be rejected');
 
     const logs = await req('/api/audit-logs?filter=VAULT');
     assert.equal(logs.status, 200);

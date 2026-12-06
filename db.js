@@ -81,20 +81,25 @@ function validatePasswordStrength(password) {
   return null;
 }
 
-function encryptSecret(plaintext) {
+function encryptSecret(plaintext, aad = '') {
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', VAULT_KEY, iv);
+  const hasAad = aad !== '' && aad !== null && aad !== undefined;
+  if (hasAad) {
+    cipher.setAAD(Buffer.from(String(aad), 'utf8'));
+  }
   const encrypted = Buffer.concat([cipher.update(String(plaintext), 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return JSON.stringify({
-    v: 1,
+    v: hasAad ? 2 : 1,
+    ...(hasAad ? { aad: true } : {}),
     iv: iv.toString('base64'),
     tag: tag.toString('base64'),
     data: encrypted.toString('base64'),
   });
 }
 
-function decryptSecret(payload) {
+function decryptSecret(payload, aad = '') {
   const parsed = JSON.parse(payload);
   const iv = Buffer.from(parsed.iv, 'base64');
   const tag = Buffer.from(parsed.tag, 'base64');
@@ -102,6 +107,9 @@ function decryptSecret(payload) {
     throw new Error('Malformed encrypted payload');
   }
   const decipher = crypto.createDecipheriv('aes-256-gcm', VAULT_KEY, iv);
+  if (parsed.aad) {
+    decipher.setAAD(Buffer.from(String(aad), 'utf8'));
+  }
   decipher.setAuthTag(tag);
   const decrypted = Buffer.concat([
     decipher.update(Buffer.from(parsed.data, 'base64')),
@@ -367,21 +375,21 @@ function seedDemoUser() {
     'Mercury Operating Wire Instructions',
     'bank_wire',
     'Routing •••• 0021',
-    encryptSecret('Routing: 021000021 | Account: 984002314821 | SWIFT: MRCYUS33')
+    encryptSecret('Routing: 021000021 | Account: 984002314821 | SWIFT: MRCYUS33', userId)
   );
   insertVault.run(
     userId,
     'Federal Employer Tax ID (EIN)',
     'tax_id',
     'XX-XXX8841',
-    encryptSecret('EIN: 84-2918841 (VaultLedger Holdings LLC)')
+    encryptSecret('EIN: 84-2918841 (VaultLedger Holdings LLC)', userId)
   );
   insertVault.run(
     userId,
     'Hardware Cold-Storage Recovery',
     'recovery',
     'Vault Key #01',
-    encryptSecret('Backup PIN: 894210 | Safe Deposit Box: Chase Branch #402, Box 19B')
+    encryptSecret('Backup PIN: 894210 | Safe Deposit Box: Chase Branch #402, Box 19B', userId)
   );
 
   logAudit(userId, 'demo@vaultledger.io', 'ACCOUNT_SEEDED', 'Demo financial workspace initialized', '127.0.0.1');

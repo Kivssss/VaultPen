@@ -42,11 +42,16 @@ const MIME_TYPES = {
 // Sliding-window in-memory rate limiter
 const rateBuckets = new Map();
 
+const MAX_RATE_BUCKETS = 10000;
+
 function checkRateLimit(bucketKey, maxHits, windowMs) {
   const now = Date.now();
   const cutoff = now - windowMs;
   let hits = rateBuckets.get(bucketKey);
   if (!hits) {
+    if (rateBuckets.size >= MAX_RATE_BUCKETS) {
+      rateBuckets.delete(rateBuckets.keys().next().value);
+    }
     hits = [];
     rateBuckets.set(bucketKey, hits);
   }
@@ -495,6 +500,7 @@ async function handleApi(req, res, urlObj) {
 
   // Health check
   if (method === 'GET' && pathname === '/api/health') {
+    db.prepare('SELECT 1').get();
     return sendJson(res, 200, { status: 'ok', demoEnabled: DEMO_ENABLED });
   }
 
@@ -718,6 +724,20 @@ async function handleApi(req, res, urlObj) {
     return sendJson(res, 200, { revoked: info.changes });
   }
 
+  const sessionMatch = pathname.match(/^\/api\/sessions\/([0-9a-f]{12})$/);
+  if (method === 'DELETE' && sessionMatch) {
+    const prefix = sessionMatch[1];
+    if (user.token_hash.startsWith(prefix)) {
+      return sendJson(res, 400, { error: 'Use logout to end the current session.' });
+    }
+    const info = db
+      .prepare('DELETE FROM sessions WHERE user_id = ? AND substr(token_hash, 1, 12) = ?')
+      .run(user.id, prefix);
+    if (!info.changes) return sendJson(res, 404, { error: 'Session not found.' });
+    logAudit(user.id, user.email, 'SESSION_REVOKED', `Revoked session ${prefix}`, ip);
+    return sendJson(res, 200, { ok: true });
+  }
+
   // Dashboard
   if (method === 'GET' && pathname === '/api/dashboard') {
     return sendJson(res, 200, buildDashboardData(user.id));
@@ -791,9 +811,32 @@ async function handleApi(req, res, urlObj) {
 
   if (method === 'DELETE' && accountMatch) {
     const id = Number(accountMatch[1]);
-    const acc = db.prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?').get(id, user.id);
+    const acc = runInTransaction(() => {
+      const target = db.prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?').get(id, user.id);
+      if (!target) return null;
+
+      // Reverse and remove paired transfer legs on other accounts before cascade delete.
+      const transferGroups = db
+        .prepare('SELECT DISTINCT transfer_group FROM transactions WHERE account_id = ? AND user_id = ? AND transfer_group IS NOT NULL')
+        .all(id, user.id);
+      for (const { transfer_group } of transferGroups) {
+        const peerLegs = db
+          .prepare('SELECT * FROM transactions WHERE transfer_group = ? AND user_id = ? AND account_id != ?')
+          .all(transfer_group, user.id, id);
+        for (const leg of peerLegs) {
+          const peerAcc = db.prepare('SELECT balance FROM accounts WHERE id = ? AND user_id = ?').get(leg.account_id, user.id);
+          if (peerAcc) {
+            const reversed = roundMoney(peerAcc.balance - leg.direction * leg.amount);
+            db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(reversed, leg.account_id);
+          }
+        }
+        db.prepare('DELETE FROM transactions WHERE transfer_group = ? AND user_id = ?').run(transfer_group, user.id);
+      }
+
+      db.prepare('DELETE FROM accounts WHERE id = ? AND user_id = ?').run(id, user.id);
+      return target;
+    });
     if (!acc) return sendJson(res, 404, { error: 'Account not found.' });
-    db.prepare('DELETE FROM accounts WHERE id = ? AND user_id = ?').run(id, user.id);
     logAudit(user.id, user.email, 'ACCOUNT_DELETED', `Deleted account "${acc.name}"`, ip);
     return sendJson(res, 200, { ok: true });
   }
@@ -1143,7 +1186,7 @@ async function handleApi(req, res, urlObj) {
       return sendJson(res, 400, { error: 'Invalid vault category.' });
     }
 
-    const encrypted = encryptSecret(secretValue);
+    const encrypted = encryptSecret(secretValue, user.id);
     const resDb = db
       .prepare(
         `INSERT INTO vault_items (user_id, title, category, label_hint, encrypted_payload)
@@ -1178,6 +1221,12 @@ async function handleApi(req, res, urlObj) {
     return sendJson(res, 200, { unlockedUntil: until });
   }
 
+  if (method === 'POST' && pathname === '/api/vault/lock') {
+    db.prepare("UPDATE sessions SET vault_unlocked_until = '' WHERE token_hash = ?").run(user.token_hash);
+    logAudit(user.id, user.email, 'VAULT_LOCKED', 'Vault manually locked', ip);
+    return sendJson(res, 200, { ok: true });
+  }
+
   const vaultRevealMatch = pathname.match(/^\/api\/vault\/(\d+)\/reveal$/);
   if (method === 'POST' && vaultRevealMatch) {
     const vLimit = checkRateLimit(`vault-reveal:${user.id}`, 25, 5 * 60 * 1000);
@@ -1198,7 +1247,7 @@ async function handleApi(req, res, urlObj) {
     const item = db.prepare('SELECT * FROM vault_items WHERE id = ? AND user_id = ?').get(id, user.id);
     if (!item) return sendJson(res, 404, { error: 'Vault item not found.' });
 
-    const plaintext = decryptSecret(item.encrypted_payload);
+    const plaintext = decryptSecret(item.encrypted_payload, user.id);
     logAudit(user.id, user.email, 'VAULT_ITEM_REVEALED', `Decrypted "${item.title}"`, ip);
     return sendJson(res, 200, { id: item.id, secretValue: plaintext });
   }
@@ -1219,7 +1268,7 @@ async function handleApi(req, res, urlObj) {
     if (newSecret.length > MAX_VAULT_SECRET_LENGTH) {
       return sendJson(res, 400, { error: 'Secret value exceeds maximum allowed length.' });
     }
-    const payload = newSecret ? encryptSecret(newSecret) : item.encrypted_payload;
+    const payload = newSecret ? encryptSecret(newSecret, user.id) : item.encrypted_payload;
 
     db.prepare(
       `UPDATE vault_items SET title = ?, category = ?, label_hint = ?, encrypted_payload = ?
@@ -1275,6 +1324,10 @@ const server = http.createServer(async (req, res) => {
     }
   }
 });
+
+server.requestTimeout = 30000;
+server.headersTimeout = 10000;
+server.keepAliveTimeout = 5000;
 
 function gracefulShutdown() {
   server.close(() => {
