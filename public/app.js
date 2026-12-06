@@ -1670,8 +1670,135 @@ document.getElementById('password-form').addEventListener('submit', async (e) =>
   }
 });
 
+/* Interactive Ambient & Hover Particle Background */
+function initAmbientParticles() {
+  const canvas = document.getElementById('bg-particles');
+  if (!canvas || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  let width = 0;
+  let height = 0;
+  let dpr = 1;
+  const pointer = { x: -9999, y: -9999, active: false };
+  const baseParticles = [];
+  const trailParticles = [];
+  const HOVER_RADIUS = 170;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = Math.floor(width * dpr);
+    canvas.height = Math.floor(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const targetCount = Math.min(85, Math.max(36, Math.floor((width * height) / 22000)));
+    while (baseParticles.length < targetCount) {
+      baseParticles.push({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        vx: (Math.random() - 0.5) * 0.35,
+        vy: (Math.random() - 0.5) * 0.35,
+        r: 1.2 + Math.random() * 1.6,
+        hue: Math.random() > 0.35 ? '16, 185, 129' : '6, 182, 212',
+      });
+    }
+    if (baseParticles.length > targetCount) baseParticles.length = targetCount;
+  }
+
+  window.addEventListener('resize', resize);
+  window.addEventListener('mousemove', (e) => {
+    pointer.x = e.clientX;
+    pointer.y = e.clientY;
+    pointer.active = true;
+
+    for (let i = 0; i < 2; i += 1) {
+      if (trailParticles.length > 60) trailParticles.shift();
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 0.3 + Math.random() * 1.1;
+      trailParticles.push({
+        x: pointer.x + (Math.random() - 0.5) * 10,
+        y: pointer.y + (Math.random() - 0.5) * 10,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        r: 1.4 + Math.random() * 2,
+        life: 1,
+        hue: Math.random() > 0.4 ? '16, 185, 129' : '6, 182, 212',
+      });
+    }
+  });
+  window.addEventListener('mouseleave', () => {
+    pointer.active = false;
+  });
+
+  resize();
+
+  function frame() {
+    if (!document.hidden) {
+      ctx.clearRect(0, 0, width, height);
+      const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+      const baseAlpha = isLight ? 0.14 : 0.18;
+
+      for (let i = 0; i < baseParticles.length; i += 1) {
+        const p = baseParticles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        if (p.x < 0) p.x = width;
+        if (p.x > width) p.x = 0;
+        if (p.y < 0) p.y = height;
+        if (p.y > height) p.y = 0;
+
+        let glow = 0;
+        if (pointer.active) {
+          const dx = pointer.x - p.x;
+          const dy = pointer.y - p.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < HOVER_RADIUS) {
+            glow = 1 - dist / HOVER_RADIUS;
+            p.x += dx * 0.004 * glow;
+            p.y += dy * 0.004 * glow;
+
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo(pointer.x, pointer.y);
+            ctx.strokeStyle = `rgba(${p.hue}, ${(0.28 * glow).toFixed(3)})`;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          }
+        }
+
+        const alpha = Math.min(0.9, baseAlpha + glow * 0.65);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r + glow * 1.6, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${p.hue}, ${alpha.toFixed(3)})`;
+        ctx.fill();
+      }
+
+      for (let i = trailParticles.length - 1; i >= 0; i -= 1) {
+        const t = trailParticles[i];
+        t.x += t.vx;
+        t.y += t.vy;
+        t.life -= 0.024;
+        if (t.life <= 0) {
+          trailParticles.splice(i, 1);
+          continue;
+        }
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, t.r * t.life, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${t.hue}, ${(t.life * 0.65).toFixed(3)})`;
+        ctx.fill();
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+}
+
 /* Bootstrap Session */
 (async function init() {
+  initAmbientParticles();
   try {
     const data = await api('/api/auth/me');
     state.user = data.user;
