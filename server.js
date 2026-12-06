@@ -39,46 +39,40 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-// Sliding-window in-memory rate limiter
-const rateBuckets = new Map();
-
-const MAX_RATE_BUCKETS = 10000;
-
+// Sliding-window SQLite-backed rate limiter (survives restarts)
 function checkRateLimit(bucketKey, maxHits, windowMs) {
   const now = Date.now();
   const cutoff = now - windowMs;
-  let hits = rateBuckets.get(bucketKey);
-  if (!hits) {
-    if (rateBuckets.size >= MAX_RATE_BUCKETS) {
-      rateBuckets.delete(rateBuckets.keys().next().value);
+  const row = db.prepare('SELECT hits FROM rate_limits WHERE bucket_key = ?').get(bucketKey);
+  let hits = [];
+  if (row) {
+    try {
+      hits = JSON.parse(row.hits).filter((t) => typeof t === 'number' && t > cutoff);
+    } catch {
+      hits = [];
     }
-    hits = [];
-    rateBuckets.set(bucketKey, hits);
-  }
-  while (hits.length > 0 && hits[0] <= cutoff) {
-    hits.shift();
   }
   if (hits.length >= maxHits) {
     const retryAfterSec = Math.max(1, Math.ceil((hits[0] + windowMs - now) / 1000));
     return { allowed: false, retryAfterSec };
   }
   hits.push(now);
+  db.prepare(
+    `INSERT INTO rate_limits (bucket_key, hits, expires_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(bucket_key) DO UPDATE SET hits = excluded.hits, expires_at = excluded.expires_at`
+  ).run(bucketKey, JSON.stringify(hits), now + windowMs);
   return { allowed: true, retryAfterSec: 0 };
 }
 
 function resetRateLimits() {
-  rateBuckets.clear();
+  db.prepare('DELETE FROM rate_limits').run();
 }
 
-// Periodic cleanup for rate buckets & expired sessions
+// Periodic cleanup for expired rate buckets & sessions
 setInterval(() => {
-  const now = Date.now();
-  for (const [key, hits] of rateBuckets.entries()) {
-    if (hits.length === 0 || now - hits[hits.length - 1] > 30 * 60 * 1000) {
-      rateBuckets.delete(key);
-    }
-  }
   try {
+    db.prepare('DELETE FROM rate_limits WHERE expires_at <= ?').run(Date.now());
     pruneExpiredSessions();
   } catch {}
 }, 5 * 60 * 1000).unref();
@@ -590,7 +584,7 @@ async function handleApi(req, res, urlObj) {
     }
 
     // Clear failed login bucket on success
-    rateBuckets.delete(`login-email:${email}`);
+    db.prepare('DELETE FROM rate_limits WHERE bucket_key = ?').run(`login-email:${email}`);
 
     const csrfToken = createSessionCookie(req, res, user.id);
     logAudit(user.id, user.email, 'LOGIN_SUCCESS', 'Authenticated session started', ip);

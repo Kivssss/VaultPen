@@ -213,9 +213,16 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS rate_limits (
+    bucket_key TEXT PRIMARY KEY,
+    hits TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_tx_user_date ON transactions(user_id, tx_date DESC);
   CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_logs(user_id, id DESC);
+  CREATE INDEX IF NOT EXISTS idx_rate_limits_exp ON rate_limits(expires_at);
 `);
 
 function ensureColumn(table, column, definition) {
@@ -243,11 +250,39 @@ function pruneExpiredSessions() {
   );
 }
 
+const HIGH_SIGNAL_AUDIT_ACTIONS = new Set([
+  'LOGIN_FAILED',
+  'LOGIN_RATE_LIMITED',
+  'CSRF_BLOCKED',
+  'VAULT_UNLOCK_FAILED',
+  'VAULT_ITEM_REVEALED',
+  'VAULT_LOCKED',
+  'PASSWORD_CHANGE_FAILED',
+  'PASSWORD_CHANGED',
+  'SESSIONS_REVOKED',
+  'SESSION_REVOKED',
+]);
+
 function logAudit(userId, email, action, details = '', ipAddress = '') {
+  const cleanDetails = String(details || '').slice(0, 300);
+  const cleanIp = String(ipAddress || '').slice(0, 64);
   db.prepare(`
     INSERT INTO audit_logs (user_id, email, action, details, ip_address)
     VALUES (?, ?, ?, ?, ?)
-  `).run(userId ?? null, String(email || '').slice(0, 120), action, String(details || '').slice(0, 300), String(ipAddress || '').slice(0, 64));
+  `).run(userId ?? null, String(email || '').slice(0, 120), action, cleanDetails, cleanIp);
+
+  if ((IS_PRODUCTION || process.env.AUDIT_STDOUT === '1') && HIGH_SIGNAL_AUDIT_ACTIONS.has(action)) {
+    console.log(
+      JSON.stringify({
+        ts: new Date().toISOString(),
+        event: 'SECURITY_AUDIT',
+        userId: userId ?? null,
+        action,
+        details: cleanDetails,
+        ip: cleanIp,
+      })
+    );
+  }
 }
 
 function monthKeyOffset(offset) {
