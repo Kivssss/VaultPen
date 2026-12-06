@@ -1683,7 +1683,7 @@ function initAmbientParticles() {
   const pointer = { x: -9999, y: -9999, active: false };
   const baseParticles = [];
   const trailParticles = [];
-  const HOVER_RADIUS = 170;
+  const HOVER_RADIUS = 200;
 
   function resize() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
