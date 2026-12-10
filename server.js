@@ -576,7 +576,7 @@ async function handleApi(req, res, urlObj) {
     }
 
     const found = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-    const user = found && (DEMO_ENABLED || email !== 'demo@vaultledger.io') ? found : null;
+    const user = found && (DEMO_ENABLED || email !== 'alex@vaultledger.io') ? found : null;
     const passwordOk = verifyPassword(password, user ? user.password_hash : DUMMY_PASSWORD_HASH);
     if (!user || !passwordOk) {
       logAudit(user ? user.id : null, email, 'LOGIN_FAILED', 'Invalid email or password', ip);

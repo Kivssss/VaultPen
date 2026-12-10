@@ -335,7 +335,7 @@ async function runTests() {
     const fs = require('node:fs');
     const prodDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vl-prod-'));
     const runProd = (extraEnv) =>
-      spawnSync(process.execPath, ['-e', "const {db}=require('./db');console.log(db.prepare(\"SELECT COUNT(*) c FROM users WHERE email='demo@vaultledger.io'\").get().c)"], {
+      spawnSync(process.execPath, ['-e', "const {db}=require('./db');console.log(db.prepare(\"SELECT COUNT(*) c FROM users WHERE email='alex@vaultledger.io'\").get().c)"], {
         cwd: __dirname,
         env: { ...process.env, NODE_ENV: 'production', DATA_DIR: prodDir, VAULT_MASTER_KEY: '', ...extraEnv },
         encoding: 'utf8',

@@ -292,10 +292,13 @@ function monthKeyOffset(offset) {
 }
 
 function seedDemoUser() {
-  const existing = db.prepare('SELECT id, full_name FROM users WHERE email = ?').get('demo@vaultledger.io');
+  const existing = db
+    .prepare("SELECT id, full_name, email FROM users WHERE email IN ('alex@vaultledger.io', 'demo@vaultledger.io')")
+    .get();
   if (existing) {
-    if (existing.full_name !== 'Allen Kalbo') {
-      db.prepare('UPDATE users SET full_name = ?, password_hash = ? WHERE id = ?').run(
+    if (existing.email.toLowerCase() !== 'alex@vaultledger.io' || existing.full_name !== 'Allen Kalbo') {
+      db.prepare('UPDATE users SET email = ?, full_name = ?, password_hash = ? WHERE id = ?').run(
+        'alex@vaultledger.io',
         'Allen Kalbo',
         hashPassword('Aldub-vs-JeoLee123'),
         existing.id
@@ -338,7 +341,7 @@ function seedDemoUser() {
   const userRes = db.prepare(`
     INSERT INTO users (full_name, email, password_hash, currency)
     VALUES (?, ?, ?, ?)
-  `).run('Allen Kalbo', 'demo@vaultledger.io', hashPassword('Aldub-vs-JeoLee123'), 'USD');
+  `).run('Allen Kalbo', 'alex@vaultledger.io', hashPassword('Aldub-vs-JeoLee123'), 'USD');
   const userId = Number(userRes.lastInsertRowid);
 
   const insertAcc = db.prepare(`
@@ -434,7 +437,7 @@ function seedDemoUser() {
     encryptSecret('Backup PIN: 894210 | Safe Deposit Box: Chase Branch #402, Box 19B', userId)
   );
 
-  logAudit(userId, 'demo@vaultledger.io', 'ACCOUNT_SEEDED', 'Demo financial workspace initialized', '127.0.0.1');
+  logAudit(userId, 'alex@vaultledger.io', 'ACCOUNT_SEEDED', 'Demo financial workspace initialized', '127.0.0.1');
 }
 
 // The demo account has a published password, so it must never exist on a real deployment.
@@ -443,8 +446,8 @@ const DEMO_ENABLED = !IS_PRODUCTION && process.env.DISABLE_DEMO !== '1';
 pruneExpiredSessions();
 if (DEMO_ENABLED) {
   seedDemoUser();
-} else if (db.prepare('SELECT 1 FROM users WHERE email = ?').get('demo@vaultledger.io')) {
-  console.warn('WARNING: demo@vaultledger.io exists in this database. Delete it: its password is public.');
+} else if (db.prepare('SELECT 1 FROM users WHERE email = ?').get('alex@vaultledger.io')) {
+  console.warn('WARNING: alex@vaultledger.io exists in this database. Delete it: its password is public.');
 }
 
 module.exports = {
