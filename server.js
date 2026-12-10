@@ -1330,7 +1330,7 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     const status =
       /not found/i.test(err.message) ? 404 :
-      /invalid|required|exceeds|must be|cannot be|insufficient/i.test(err.message) ? 400 : 500;
+      /invalid|required|exceeds|must be|cannot|insufficient/i.test(err.message) ? 400 : 500;
     if (!res.headersSent) {
       sendJson(res, status, {
         error: status === 500 ? 'Internal server error.' : err.message,
