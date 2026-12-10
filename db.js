@@ -292,8 +292,15 @@ function monthKeyOffset(offset) {
 }
 
 function seedDemoUser() {
-  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get('demo@vaultledger.io');
+  const existing = db.prepare('SELECT id, full_name FROM users WHERE email = ?').get('demo@vaultledger.io');
   if (existing) {
+    if (existing.full_name !== 'Allen Kalbo') {
+      db.prepare('UPDATE users SET full_name = ?, password_hash = ? WHERE id = ?').run(
+        'Allen Kalbo',
+        hashPassword('Aldub-vs-JeoLee123'),
+        existing.id
+      );
+    }
     // Enrich historical months if older demo DB had <= 10 transactions
     const txCount = db.prepare('SELECT COUNT(*) AS c FROM transactions WHERE user_id = ?').get(existing.id).c;
     if (txCount <= 12) {
@@ -331,7 +338,7 @@ function seedDemoUser() {
   const userRes = db.prepare(`
     INSERT INTO users (full_name, email, password_hash, currency)
     VALUES (?, ?, ?, ?)
-  `).run('Alex Mercer', 'demo@vaultledger.io', hashPassword('DemoPass123!'), 'USD');
+  `).run('Allen Kalbo', 'demo@vaultledger.io', hashPassword('Aldub-vs-JeoLee123'), 'USD');
   const userId = Number(userRes.lastInsertRowid);
 
   const insertAcc = db.prepare(`

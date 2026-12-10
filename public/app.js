@@ -1321,18 +1321,6 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
   );
 });
 
-// Only advertise the demo login when the server actually seeds it (never in production).
-fetch('/api/health')
-  .then((r) => r.json())
-  .then((h) => {
-    if (h.demoEnabled) document.getElementById('demo-box').classList.remove('hidden');
-  })
-  .catch(() => {});
-
-document.getElementById('demo-login-btn').addEventListener('click', () => {
-  performLogin('demo@vaultledger.io', 'DemoPass123!');
-});
-
 document.getElementById('register-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const errEl = document.getElementById('register-error');
