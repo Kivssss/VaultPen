@@ -176,6 +176,18 @@ async function runTests() {
     });
     assert.equal(creditTransfer.status, 400);
 
+    const typeFlip = await req(`/api/accounts/${primaryId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ type: 'credit' }),
+    });
+    assert.equal(typeFlip.status, 400);
+
+    const oversizedGoal = await req('/api/goals', {
+      method: 'POST',
+      body: JSON.stringify({ title: 'Huge', targetAmount: 1e12 }),
+    });
+    assert.equal(oversizedGoal.status, 400);
+
     const accsAfterGuards = await req('/api/accounts');
     assert.equal(accsAfterGuards.json.accounts.find((a) => a.id === primaryId).balance, 2500.55);
     assert.equal(accsAfterGuards.json.accounts.find((a) => a.id === savingsId).balance, 5000);

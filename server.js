@@ -778,9 +778,12 @@ async function handleApi(req, res, urlObj) {
     if (!existing) return sendJson(res, 404, { error: 'Account not found.' });
 
     const body = await readJsonBody(req);
+    if (body.type !== undefined && body.type !== existing.type) {
+      return sendJson(res, 400, { error: 'Account type cannot be changed after creation.' });
+    }
     const name = String(body.name ?? existing.name).trim().slice(0, 80);
     const institution = String(body.institution ?? existing.institution).trim().slice(0, 80);
-    const type = VALID_ACCOUNT_TYPES.has(body.type) ? body.type : existing.type;
+    const type = existing.type;
     const lastFour = body.lastFour !== undefined
       ? String(body.lastFour).replace(/\D/g, '').slice(-4).padStart(4, '0')
       : existing.last_four;
@@ -1035,9 +1038,12 @@ async function handleApi(req, res, urlObj) {
         db.prepare('DELETE FROM transactions WHERE transfer_group = ? AND user_id = ?').run(tx.transfer_group, user.id);
       } else {
         const dir = tx.type === 'income' ? 1 : tx.type === 'expense' ? -1 : tx.direction;
-        const acc = db.prepare('SELECT balance FROM accounts WHERE id = ? AND user_id = ?').get(tx.account_id, user.id);
+        const acc = db.prepare('SELECT type, balance FROM accounts WHERE id = ? AND user_id = ?').get(tx.account_id, user.id);
         if (acc) {
           const reversed = roundMoney(acc.balance - dir * tx.amount);
+          if (['checking', 'savings', 'investment'].includes(acc.type) && reversed < 0) {
+            throw new Error('Insufficient funds in account.');
+          }
           db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(reversed, tx.account_id);
         }
         db.prepare('DELETE FROM transactions WHERE id = ? AND user_id = ?').run(id, user.id);
@@ -1096,7 +1102,7 @@ async function handleApi(req, res, urlObj) {
     const body = await readJsonBody(req);
     const category = String(body.category || '').trim().slice(0, 60);
     const monthlyLimit = roundMoney(Number(body.monthlyLimit));
-    if (!category || !Number.isFinite(monthlyLimit) || monthlyLimit <= 0) {
+    if (!category || !Number.isFinite(monthlyLimit) || monthlyLimit <= 0 || monthlyLimit > MAX_ABS_BALANCE) {
       return sendJson(res, 400, { error: 'Valid category and positive monthly limit required.' });
     }
     db.prepare(
@@ -1133,8 +1139,11 @@ async function handleApi(req, res, urlObj) {
     const targetDate = String(body.targetDate || '2027-12-31');
     const priority = ['high', 'medium', 'low'].includes(body.priority) ? body.priority : 'medium';
 
-    if (!title || !Number.isFinite(targetAmount) || targetAmount <= 0) {
+    if (!title || !Number.isFinite(targetAmount) || targetAmount <= 0 || targetAmount > MAX_ABS_BALANCE) {
       return sendJson(res, 400, { error: 'Goal title and positive target amount required.' });
+    }
+    if (!Number.isFinite(currentAmount) || currentAmount > MAX_ABS_BALANCE) {
+      return sendJson(res, 400, { error: 'Invalid current goal amount.' });
     }
     if (!isValidDate(targetDate)) return sendJson(res, 400, { error: 'Invalid target date.' });
 
@@ -1154,13 +1163,17 @@ async function handleApi(req, res, urlObj) {
     const id = Number(goalContribMatch[1]);
     const body = await readJsonBody(req);
     const amount = roundMoney(Number(body.amount));
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return sendJson(res, 400, { error: 'Contribution must be positive.' });
+    if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_ABS_BALANCE) {
+      return sendJson(res, 400, { error: 'Contribution must be positive and within allowed limits.' });
     }
     const goal = db.prepare('SELECT * FROM goals WHERE id = ? AND user_id = ?').get(id, user.id);
     if (!goal) return sendJson(res, 404, { error: 'Goal not found.' });
+    const nextGoalAmt = roundMoney(goal.current_amount + amount);
+    if (nextGoalAmt > MAX_ABS_BALANCE) {
+      return sendJson(res, 400, { error: 'Goal amount exceeds allowed limit.' });
+    }
     db.prepare('UPDATE goals SET current_amount = ? WHERE id = ? AND user_id = ?').run(
-      roundMoney(goal.current_amount + amount),
+      nextGoalAmt,
       id,
       user.id
     );
