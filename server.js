@@ -784,20 +784,23 @@ async function handleApi(req, res, urlObj) {
     const lastFour = body.lastFour !== undefined
       ? String(body.lastFour).replace(/\D/g, '').slice(-4).padStart(4, '0')
       : existing.last_four;
-    const balance = body.balance !== undefined ? roundMoney(Number(body.balance)) : existing.balance;
+    if (body.balance !== undefined && roundMoney(Number(body.balance)) !== roundMoney(existing.balance)) {
+      return sendJson(res, 400, {
+        error: 'Account balance cannot be modified directly; record a transaction or transfer instead.',
+      });
+    }
     const apyOrApr = body.apyOrApr !== undefined ? roundMoney(Number(body.apyOrApr)) : existing.apy_or_apr;
 
     if (!name || !institution) return sendJson(res, 400, { error: 'Account name and institution are required.' });
-    if (!Number.isFinite(balance) || Math.abs(balance) > MAX_ABS_BALANCE) return sendJson(res, 400, { error: 'Invalid balance.' });
     if (!Number.isFinite(apyOrApr) || apyOrApr < 0 || apyOrApr > 100) {
       return sendJson(res, 400, { error: 'APY/APR must be between 0 and 100%.' });
     }
 
     db.prepare(
       `UPDATE accounts
-       SET name = ?, institution = ?, type = ?, last_four = ?, balance = ?, apy_or_apr = ?
+       SET name = ?, institution = ?, type = ?, last_four = ?, apy_or_apr = ?
        WHERE id = ? AND user_id = ?`
-    ).run(name, institution, type, lastFour, balance, apyOrApr, id, user.id);
+    ).run(name, institution, type, lastFour, apyOrApr, id, user.id);
     logAudit(user.id, user.email, 'ACCOUNT_UPDATED', `Updated account "${name}"`, ip);
     const account = db.prepare('SELECT * FROM accounts WHERE id = ?').get(id);
     return sendJson(res, 200, { account });
@@ -847,8 +850,8 @@ async function handleApi(req, res, urlObj) {
     if (!fromId || !toId || fromId === toId) {
       return sendJson(res, 400, { error: 'Select two different accounts for transfer.' });
     }
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return sendJson(res, 400, { error: 'Transfer amount must be greater than zero.' });
+    if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_ABS_BALANCE) {
+      return sendJson(res, 400, { error: 'Transfer amount must be positive and within allowed limits.' });
     }
     if (!isValidDate(txDate)) return sendJson(res, 400, { error: 'Invalid transfer date.' });
 
@@ -858,6 +861,12 @@ async function handleApi(req, res, urlObj) {
       const fromAcc = db.prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?').get(fromId, user.id);
       const toAcc = db.prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?').get(toId, user.id);
       if (!fromAcc || !toAcc) throw new Error('Selected account not found.');
+      if (fromAcc.type === 'credit' || fromAcc.type === 'loan') {
+        throw new Error('Cannot transfer funds out of a credit or loan account.');
+      }
+      if (roundMoney(fromAcc.balance) < amount) {
+        throw new Error('Insufficient funds in source account.');
+      }
 
       db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(roundMoney(fromAcc.balance - amount), fromId);
       db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(roundMoney(toAcc.balance + amount), toId);
@@ -928,7 +937,9 @@ async function handleApi(req, res, urlObj) {
 
     if (!['income', 'expense'].includes(type)) return sendJson(res, 400, { error: 'Invalid transaction type.' });
     if (!category || !merchant) return sendJson(res, 400, { error: 'Category and merchant are required.' });
-    if (!Number.isFinite(amount) || amount <= 0) return sendJson(res, 400, { error: 'Amount must be greater than 0.' });
+    if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_ABS_BALANCE) {
+      return sendJson(res, 400, { error: 'Amount must be greater than 0 and within allowed limits.' });
+    }
     if (!isValidDate(txDate)) return sendJson(res, 400, { error: 'Invalid transaction date.' });
 
     const direction = type === 'income' ? 1 : -1;
@@ -938,6 +949,9 @@ async function handleApi(req, res, urlObj) {
       if (!acc) throw new Error('Account not found.');
 
       const newBal = roundMoney(acc.balance + direction * amount);
+      if (['checking', 'savings', 'investment'].includes(acc.type) && newBal < 0) {
+        throw new Error('Insufficient funds in account.');
+      }
       db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(newBal, accountId);
 
       const resDb = db
@@ -972,14 +986,20 @@ async function handleApi(req, res, urlObj) {
       const newNotes = String(body.notes ?? tx.notes).trim().slice(0, 200);
 
       if (!newMerchant || !newCategory) throw new Error('Merchant and category are required.');
-      if (!Number.isFinite(newAmount) || newAmount <= 0) throw new Error('Amount must be greater than 0.');
+      if (!Number.isFinite(newAmount) || newAmount <= 0 || newAmount > MAX_ABS_BALANCE) {
+        throw new Error('Amount must be greater than 0 and within allowed limits.');
+      }
       if (!isValidDate(newDate)) throw new Error('Invalid date.');
 
       const dir = tx.type === 'income' ? 1 : -1;
       const diff = roundMoney((newAmount - tx.amount) * dir);
       if (diff !== 0) {
-        const acc = db.prepare('SELECT balance FROM accounts WHERE id = ? AND user_id = ?').get(tx.account_id, user.id);
-        db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(roundMoney(acc.balance + diff), tx.account_id);
+        const acc = db.prepare('SELECT type, balance FROM accounts WHERE id = ? AND user_id = ?').get(tx.account_id, user.id);
+        const newBal = roundMoney(acc.balance + diff);
+        if (['checking', 'savings', 'investment'].includes(acc.type) && newBal < 0) {
+          throw new Error('Insufficient funds in account.');
+        }
+        db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(newBal, tx.account_id);
       }
 
       db.prepare(
@@ -1310,7 +1330,7 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     const status =
       /not found/i.test(err.message) ? 404 :
-      /invalid|required|exceeds|must be|cannot be/i.test(err.message) ? 400 : 500;
+      /invalid|required|exceeds|must be|cannot be|insufficient/i.test(err.message) ? 400 : 500;
     if (!res.headersSent) {
       sendJson(res, status, {
         error: status === 500 ? 'Internal server error.' : err.message,

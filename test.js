@@ -140,6 +140,46 @@ async function runTests() {
     assert.equal(pBal, 2500.55);
     assert.equal(sBal, 5000);
 
+    // 6b. Reject direct balance inflation, overdraft expenses, and phantom-credit transfers
+    const directBalEdit = await req(`/api/accounts/${primaryId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ balance: 100000 }),
+    });
+    assert.equal(directBalEdit.status, 400);
+
+    const phantomTransfer = await req('/api/transfers', {
+      method: 'POST',
+      body: JSON.stringify({ fromAccountId: primaryId, toAccountId: savingsId, amount: 100000 }),
+    });
+    assert.equal(phantomTransfer.status, 400);
+
+    const overdraftTx = await req('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        accountId: primaryId,
+        type: 'expense',
+        category: 'Software & Cloud',
+        merchant: 'Overdraft Test',
+        amount: 100000,
+      }),
+    });
+    assert.equal(overdraftTx.status, 400);
+
+    const creditAcc = await req('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Card', institution: 'Bank', type: 'credit', balance: -500 }),
+    });
+    assert.equal(creditAcc.status, 201);
+    const creditTransfer = await req('/api/transfers', {
+      method: 'POST',
+      body: JSON.stringify({ fromAccountId: creditAcc.json.account.id, toAccountId: savingsId, amount: 100 }),
+    });
+    assert.equal(creditTransfer.status, 400);
+
+    const accsAfterGuards = await req('/api/accounts');
+    assert.equal(accsAfterGuards.json.accounts.find((a) => a.id === primaryId).balance, 2500.55);
+    assert.equal(accsAfterGuards.json.accounts.find((a) => a.id === savingsId).balance, 5000);
+
     // 7. CSV Formula Injection Escape Check
     const csvRes = await req('/api/export/transactions.csv');
     assert.equal(csvRes.status, 200);
