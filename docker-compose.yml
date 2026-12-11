@@ -1,0 +1,20 @@
+services:
+  vaultledger:
+    build: .
+    container_name: vaultledger
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3456:3456"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3456
+      TRUST_PROXY: "1"
+      AUDIT_STDOUT: "1"
+      DATA_DIR: /data
+      VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:?Set VAULT_MASTER_KEY in your environment or .env file}
+    volumes:
+      - vaultledger_data:/data
+
+volumes:
+  vaultledger_data:
