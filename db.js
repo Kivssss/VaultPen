@@ -263,18 +263,35 @@ const HIGH_SIGNAL_AUDIT_ACTIONS = new Set([
   'SESSION_REVOKED',
 ]);
 
+const ATTCK_AUDIT_MAP = {
+  LOGIN_FAILED: { tactic: 'TA0006', severity: 'medium' },
+  LOGIN_RATE_LIMITED: { tactic: 'TA0006', severity: 'high' },
+  LOGIN_SUCCESS: { tactic: 'TA0001', severity: 'low' },
+  USER_REGISTERED: { tactic: 'TA0001', severity: 'low' },
+  CSRF_BLOCKED: { tactic: 'TA0001', severity: 'high' },
+  VAULT_UNLOCK_FAILED: { tactic: 'TA0006', severity: 'high' },
+  VAULT_ITEM_REVEALED: { tactic: 'TA0009', severity: 'medium' },
+  VAULT_LOCKED: { tactic: 'TA0005', severity: 'low' },
+  PASSWORD_CHANGE_FAILED: { tactic: 'TA0006', severity: 'medium' },
+  PASSWORD_CHANGED: { tactic: 'TA0003', severity: 'medium' },
+  SESSIONS_REVOKED: { tactic: 'TA0005', severity: 'medium' },
+  SESSION_REVOKED: { tactic: 'TA0005', severity: 'low' },
+};
+
 function logAudit(userId, email, action, details = '', ipAddress = '') {
+  const cleanEmail = String(email || '').slice(0, 120);
   const cleanDetails = String(details || '').slice(0, 300);
   const cleanIp = String(ipAddress || '').slice(0, 64);
   db.prepare(`
     INSERT INTO audit_logs (user_id, email, action, details, ip_address)
     VALUES (?, ?, ?, ?, ?)
-  `).run(userId ?? null, String(email || '').slice(0, 120), action, cleanDetails, cleanIp);
+  `).run(userId ?? null, cleanEmail, action, cleanDetails, cleanIp);
 
+  const ts = new Date().toISOString();
   if ((IS_PRODUCTION || process.env.AUDIT_STDOUT === '1') && HIGH_SIGNAL_AUDIT_ACTIONS.has(action)) {
     console.log(
       JSON.stringify({
-        ts: new Date().toISOString(),
+        ts,
         event: 'SECURITY_AUDIT',
         userId: userId ?? null,
         action,
@@ -282,6 +299,26 @@ function logAudit(userId, email, action, details = '', ipAddress = '') {
         ip: cleanIp,
       })
     );
+  }
+
+  const attckLogFile = process.env.ATTCK_LOG_FILE;
+  if (attckLogFile && ATTCK_AUDIT_MAP[action]) {
+    const meta = ATTCK_AUDIT_MAP[action];
+    try {
+      fs.appendFileSync(
+        attckLogFile,
+        `${JSON.stringify({
+          ts,
+          service: 'vaultledger',
+          tactic: meta.tactic,
+          event: action.toLowerCase(),
+          target: cleanEmail || (userId != null ? `user:${userId}` : '-'),
+          src_ip: cleanIp,
+          severity: meta.severity,
+          details: cleanDetails,
+        })}\n`
+      );
+    } catch {}
   }
 }
 

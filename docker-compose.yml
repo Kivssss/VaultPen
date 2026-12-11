@@ -12,9 +12,11 @@ services:
       TRUST_PROXY: "1"
       AUDIT_STDOUT: "1"
       DATA_DIR: /data
+      ATTCK_LOG_FILE: /attck-logs/events.jsonl
       VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:?Set VAULT_MASTER_KEY in your environment or .env file}
     volumes:
       - vaultledger_data:/data
+      - ${ATTCK_LOGS_DIR:-../attck-lab/logs}:/attck-logs
 
 volumes:
   vaultledger_data:
