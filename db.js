@@ -430,8 +430,8 @@ function seedDemoUser() {
   logAudit(userId, 'demo@vaultledger.io', 'ACCOUNT_SEEDED', 'Demo financial workspace initialized', '127.0.0.1');
 }
 
-// The demo account has a published password, so it must never exist on a real deployment.
-const DEMO_ENABLED = !IS_PRODUCTION && process.env.DISABLE_DEMO !== '1';
+// The demo account has a published password, so it is strictly opt-in (ENABLE_DEMO=1) and never seeded in production.
+const DEMO_ENABLED = !IS_PRODUCTION && process.env.ENABLE_DEMO === '1';
 
 pruneExpiredSessions();
 if (DEMO_ENABLED) {

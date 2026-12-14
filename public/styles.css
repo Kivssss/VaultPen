@@ -659,7 +659,7 @@ input[type="range"] {
 
 /* Main Content & Topbar */
 .main-content {
-  padding: 22px 32px 48px;
+  padding: 20px 28px 48px;
   min-width: 0;
 }
 
@@ -671,34 +671,40 @@ input[type="range"] {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin: -6px -12px 24px;
-  padding: 12px 12px;
+  margin: 0 0 22px;
+  padding: 12px 16px;
   border-radius: var(--radius);
-  background: rgba(7, 11, 16, 0.72);
+  border: 1px solid var(--border);
+  background: rgba(16, 23, 34, 0.82);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+.topbar > div:first-child {
+  min-width: 0;
 }
 
 [data-theme="light"] .topbar {
-  background: rgba(243, 246, 250, 0.78);
+  background: rgba(255, 255, 255, 0.86);
 }
 
 .topbar h2 {
-  font-size: 1.45rem;
+  font-size: 1.38rem;
   letter-spacing: -0.02em;
 }
 
 .subtitle {
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.83rem;
 }
 
 .topbar-actions {
   display: flex;
   align-items: center;
-  gap: 9px;
-  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
 }
 
 .view-section {
@@ -713,11 +719,11 @@ input[type="range"] {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* KPI Grid — Fluid & Unclipped across all widths */
+/* KPI Grid — 4 columns wide, balanced 2x2 medium, 1 column mobile */
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
-  gap: 15px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
 }
 
 .kpi-card {
@@ -1196,8 +1202,13 @@ tbody tr:hover {
   color: var(--primary);
 }
 
+@media (max-width: 1180px) {
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (max-width: 1120px) {
   .grid-2, .sim-grid { grid-template-columns: 1fr; }
+  .topbar { flex-wrap: wrap; }
 }
 
 @media (max-width: 900px) {
@@ -1214,7 +1225,10 @@ tbody tr:hover {
     padding: 16px 16px 36px;
   }
   .topbar {
-    margin: -4px -4px 18px;
+    margin: 0 0 18px;
+  }
+  .topbar-actions {
+    flex-wrap: wrap;
   }
   .nav-list {
     flex-direction: row;
@@ -1227,4 +1241,8 @@ tbody tr:hover {
   }
   .filter-bar, .donut-layout { grid-template-columns: 1fr; }
   .donut-wrap { margin: 0 auto; }
+}
+
+@media (max-width: 580px) {
+  .kpi-grid { grid-template-columns: 1fr; }
 }

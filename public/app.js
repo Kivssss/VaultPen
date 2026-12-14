@@ -1058,7 +1058,6 @@ function openEditAccountModal(acc) {
         <div class="field"><label>Last 4 Digits</label><input id="e-acc-last4" maxlength="4" value="${esc(acc.last_four)}" /></div>
         <div class="field"><label>APY / APR (%)</label><input id="e-acc-apy" type="number" step="0.01" value="${Number(acc.apy_or_apr)}" /></div>
       </div>
-      <div class="field"><label>Reconciled Balance</label><input id="e-acc-bal" type="number" step="0.01" value="${Number(acc.balance)}" required /></div>
       <button type="submit" class="btn btn-primary">Save Account Changes</button>
     </form>`,
     (body) => {
@@ -1072,7 +1071,6 @@ function openEditAccountModal(acc) {
               institution: body.querySelector('#e-acc-inst').value,
               lastFour: body.querySelector('#e-acc-last4').value,
               apyOrApr: Number(body.querySelector('#e-acc-apy').value),
-              balance: Number(body.querySelector('#e-acc-bal').value),
             }),
           });
           closeModal();
@@ -1319,18 +1317,6 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
     document.getElementById('login-email').value,
     document.getElementById('login-password').value
   );
-});
-
-// Only advertise the demo login when the server actually seeds it (never in production).
-fetch('/api/health')
-  .then((r) => r.json())
-  .then((h) => {
-    if (h.demoEnabled) document.getElementById('demo-box').classList.remove('hidden');
-  })
-  .catch(() => {});
-
-document.getElementById('demo-login-btn').addEventListener('click', () => {
-  performLogin('demo@vaultledger.io', 'DemoPass123!');
 });
 
 document.getElementById('register-form').addEventListener('submit', async (e) => {

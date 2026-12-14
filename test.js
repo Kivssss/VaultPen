@@ -140,6 +140,20 @@ async function runTests() {
     assert.equal(pBal, 2500.55);
     assert.equal(sBal, 5000);
 
+    // 6b. Reject overdraft transfer & reject direct balance overwrite via PATCH
+    const overdraft = await req('/api/transfers', {
+      method: 'POST',
+      body: JSON.stringify({ fromAccountId: primaryId, toAccountId: savingsId, amount: 99999 }),
+    });
+    assert.equal(overdraft.status, 400);
+
+    await req(`/api/accounts/${primaryId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name: 'Primary Checking', balance: 9999999 }),
+    });
+    const accsAfterTamper = await req('/api/accounts');
+    assert.equal(accsAfterTamper.json.accounts.find((a) => a.id === primaryId).balance, 2500.55);
+
     // 7. CSV Formula Injection Escape Check
     const csvRes = await req('/api/export/transactions.csv');
     assert.equal(csvRes.status, 200);
