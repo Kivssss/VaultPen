@@ -140,19 +140,57 @@ async function runTests() {
     assert.equal(pBal, 2500.55);
     assert.equal(sBal, 5000);
 
-    // 6b. Reject overdraft transfer & reject direct balance overwrite via PATCH
-    const overdraft = await req('/api/transfers', {
-      method: 'POST',
-      body: JSON.stringify({ fromAccountId: primaryId, toAccountId: savingsId, amount: 99999 }),
-    });
-    assert.equal(overdraft.status, 400);
-
-    await req(`/api/accounts/${primaryId}`, {
+    // 6b. Reject direct balance inflation, overdraft expenses, and phantom-credit transfers
+    const directBalEdit = await req(`/api/accounts/${primaryId}`, {
       method: 'PATCH',
-      body: JSON.stringify({ name: 'Primary Checking', balance: 9999999 }),
+      body: JSON.stringify({ balance: 100000 }),
     });
-    const accsAfterTamper = await req('/api/accounts');
-    assert.equal(accsAfterTamper.json.accounts.find((a) => a.id === primaryId).balance, 2500.55);
+    assert.equal(directBalEdit.status, 400);
+
+    const phantomTransfer = await req('/api/transfers', {
+      method: 'POST',
+      body: JSON.stringify({ fromAccountId: primaryId, toAccountId: savingsId, amount: 100000 }),
+    });
+    assert.equal(phantomTransfer.status, 400);
+
+    const overdraftTx = await req('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        accountId: primaryId,
+        type: 'expense',
+        category: 'Software & Cloud',
+        merchant: 'Overdraft Test',
+        amount: 100000,
+      }),
+    });
+    assert.equal(overdraftTx.status, 400);
+
+    const creditAcc = await req('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Card', institution: 'Bank', type: 'credit', balance: -500 }),
+    });
+    assert.equal(creditAcc.status, 201);
+    const creditTransfer = await req('/api/transfers', {
+      method: 'POST',
+      body: JSON.stringify({ fromAccountId: creditAcc.json.account.id, toAccountId: savingsId, amount: 100 }),
+    });
+    assert.equal(creditTransfer.status, 400);
+
+    const typeFlip = await req(`/api/accounts/${primaryId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ type: 'credit' }),
+    });
+    assert.equal(typeFlip.status, 400);
+
+    const oversizedGoal = await req('/api/goals', {
+      method: 'POST',
+      body: JSON.stringify({ title: 'Huge', targetAmount: 1e12 }),
+    });
+    assert.equal(oversizedGoal.status, 400);
+
+    const accsAfterGuards = await req('/api/accounts');
+    assert.equal(accsAfterGuards.json.accounts.find((a) => a.id === primaryId).balance, 2500.55);
+    assert.equal(accsAfterGuards.json.accounts.find((a) => a.id === savingsId).balance, 5000);
 
     // 7. CSV Formula Injection Escape Check
     const csvRes = await req('/api/export/transactions.csv');
@@ -309,7 +347,7 @@ async function runTests() {
     const fs = require('node:fs');
     const prodDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vl-prod-'));
     const runProd = (extraEnv) =>
-      spawnSync(process.execPath, ['-e', "const {db}=require('./db');console.log(db.prepare(\"SELECT COUNT(*) c FROM users WHERE email='demo@vaultledger.io'\").get().c)"], {
+      spawnSync(process.execPath, ['-e', "const {db}=require('./db');console.log(db.prepare(\"SELECT COUNT(*) c FROM users WHERE email='alex@vaultledger.io'\").get().c)"], {
         cwd: __dirname,
         env: { ...process.env, NODE_ENV: 'production', DATA_DIR: prodDir, VAULT_MASTER_KEY: '', ...extraEnv },
         encoding: 'utf8',

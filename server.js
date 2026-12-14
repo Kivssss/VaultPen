@@ -576,7 +576,7 @@ async function handleApi(req, res, urlObj) {
     }
 
     const found = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-    const user = found && (DEMO_ENABLED || email !== 'demo@vaultledger.io') ? found : null;
+    const user = found && (DEMO_ENABLED || email !== 'alex@vaultledger.io') ? found : null;
     const passwordOk = verifyPassword(password, user ? user.password_hash : DUMMY_PASSWORD_HASH);
     if (!user || !passwordOk) {
       logAudit(user ? user.id : null, email, 'LOGIN_FAILED', 'Invalid email or password', ip);
@@ -778,12 +778,20 @@ async function handleApi(req, res, urlObj) {
     if (!existing) return sendJson(res, 404, { error: 'Account not found.' });
 
     const body = await readJsonBody(req);
+    if (body.type !== undefined && body.type !== existing.type) {
+      return sendJson(res, 400, { error: 'Account type cannot be changed after creation.' });
+    }
     const name = String(body.name ?? existing.name).trim().slice(0, 80);
     const institution = String(body.institution ?? existing.institution).trim().slice(0, 80);
-    const type = VALID_ACCOUNT_TYPES.has(body.type) ? body.type : existing.type;
+    const type = existing.type;
     const lastFour = body.lastFour !== undefined
       ? String(body.lastFour).replace(/\D/g, '').slice(-4).padStart(4, '0')
       : existing.last_four;
+    if (body.balance !== undefined && roundMoney(Number(body.balance)) !== roundMoney(existing.balance)) {
+      return sendJson(res, 400, {
+        error: 'Account balance cannot be modified directly; record a transaction or transfer instead.',
+      });
+    }
     const apyOrApr = body.apyOrApr !== undefined ? roundMoney(Number(body.apyOrApr)) : existing.apy_or_apr;
 
     if (!name || !institution) return sendJson(res, 400, { error: 'Account name and institution are required.' });
@@ -845,8 +853,8 @@ async function handleApi(req, res, urlObj) {
     if (!fromId || !toId || fromId === toId) {
       return sendJson(res, 400, { error: 'Select two different accounts for transfer.' });
     }
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return sendJson(res, 400, { error: 'Transfer amount must be greater than zero.' });
+    if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_ABS_BALANCE) {
+      return sendJson(res, 400, { error: 'Transfer amount must be positive and within allowed limits.' });
     }
     if (!isValidDate(txDate)) return sendJson(res, 400, { error: 'Invalid transfer date.' });
 
@@ -932,7 +940,9 @@ async function handleApi(req, res, urlObj) {
 
     if (!['income', 'expense'].includes(type)) return sendJson(res, 400, { error: 'Invalid transaction type.' });
     if (!category || !merchant) return sendJson(res, 400, { error: 'Category and merchant are required.' });
-    if (!Number.isFinite(amount) || amount <= 0) return sendJson(res, 400, { error: 'Amount must be greater than 0.' });
+    if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_ABS_BALANCE) {
+      return sendJson(res, 400, { error: 'Amount must be greater than 0 and within allowed limits.' });
+    }
     if (!isValidDate(txDate)) return sendJson(res, 400, { error: 'Invalid transaction date.' });
 
     const direction = type === 'income' ? 1 : -1;
@@ -942,6 +952,9 @@ async function handleApi(req, res, urlObj) {
       if (!acc) throw new Error('Account not found.');
 
       const newBal = roundMoney(acc.balance + direction * amount);
+      if (['checking', 'savings', 'investment'].includes(acc.type) && newBal < 0) {
+        throw new Error('Insufficient funds in account.');
+      }
       db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(newBal, accountId);
 
       const resDb = db
@@ -976,14 +989,20 @@ async function handleApi(req, res, urlObj) {
       const newNotes = String(body.notes ?? tx.notes).trim().slice(0, 200);
 
       if (!newMerchant || !newCategory) throw new Error('Merchant and category are required.');
-      if (!Number.isFinite(newAmount) || newAmount <= 0) throw new Error('Amount must be greater than 0.');
+      if (!Number.isFinite(newAmount) || newAmount <= 0 || newAmount > MAX_ABS_BALANCE) {
+        throw new Error('Amount must be greater than 0 and within allowed limits.');
+      }
       if (!isValidDate(newDate)) throw new Error('Invalid date.');
 
       const dir = tx.type === 'income' ? 1 : -1;
       const diff = roundMoney((newAmount - tx.amount) * dir);
       if (diff !== 0) {
-        const acc = db.prepare('SELECT balance FROM accounts WHERE id = ? AND user_id = ?').get(tx.account_id, user.id);
-        db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(roundMoney(acc.balance + diff), tx.account_id);
+        const acc = db.prepare('SELECT type, balance FROM accounts WHERE id = ? AND user_id = ?').get(tx.account_id, user.id);
+        const newBal = roundMoney(acc.balance + diff);
+        if (['checking', 'savings', 'investment'].includes(acc.type) && newBal < 0) {
+          throw new Error('Insufficient funds in account.');
+        }
+        db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(newBal, tx.account_id);
       }
 
       db.prepare(
@@ -1019,9 +1038,12 @@ async function handleApi(req, res, urlObj) {
         db.prepare('DELETE FROM transactions WHERE transfer_group = ? AND user_id = ?').run(tx.transfer_group, user.id);
       } else {
         const dir = tx.type === 'income' ? 1 : tx.type === 'expense' ? -1 : tx.direction;
-        const acc = db.prepare('SELECT balance FROM accounts WHERE id = ? AND user_id = ?').get(tx.account_id, user.id);
+        const acc = db.prepare('SELECT type, balance FROM accounts WHERE id = ? AND user_id = ?').get(tx.account_id, user.id);
         if (acc) {
           const reversed = roundMoney(acc.balance - dir * tx.amount);
+          if (['checking', 'savings', 'investment'].includes(acc.type) && reversed < 0) {
+            throw new Error('Insufficient funds in account.');
+          }
           db.prepare('UPDATE accounts SET balance = ? WHERE id = ?').run(reversed, tx.account_id);
         }
         db.prepare('DELETE FROM transactions WHERE id = ? AND user_id = ?').run(id, user.id);
@@ -1080,7 +1102,7 @@ async function handleApi(req, res, urlObj) {
     const body = await readJsonBody(req);
     const category = String(body.category || '').trim().slice(0, 60);
     const monthlyLimit = roundMoney(Number(body.monthlyLimit));
-    if (!category || !Number.isFinite(monthlyLimit) || monthlyLimit <= 0) {
+    if (!category || !Number.isFinite(monthlyLimit) || monthlyLimit <= 0 || monthlyLimit > MAX_ABS_BALANCE) {
       return sendJson(res, 400, { error: 'Valid category and positive monthly limit required.' });
     }
     db.prepare(
@@ -1117,8 +1139,11 @@ async function handleApi(req, res, urlObj) {
     const targetDate = String(body.targetDate || '2027-12-31');
     const priority = ['high', 'medium', 'low'].includes(body.priority) ? body.priority : 'medium';
 
-    if (!title || !Number.isFinite(targetAmount) || targetAmount <= 0) {
+    if (!title || !Number.isFinite(targetAmount) || targetAmount <= 0 || targetAmount > MAX_ABS_BALANCE) {
       return sendJson(res, 400, { error: 'Goal title and positive target amount required.' });
+    }
+    if (!Number.isFinite(currentAmount) || currentAmount > MAX_ABS_BALANCE) {
+      return sendJson(res, 400, { error: 'Invalid current goal amount.' });
     }
     if (!isValidDate(targetDate)) return sendJson(res, 400, { error: 'Invalid target date.' });
 
@@ -1138,13 +1163,17 @@ async function handleApi(req, res, urlObj) {
     const id = Number(goalContribMatch[1]);
     const body = await readJsonBody(req);
     const amount = roundMoney(Number(body.amount));
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return sendJson(res, 400, { error: 'Contribution must be positive.' });
+    if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_ABS_BALANCE) {
+      return sendJson(res, 400, { error: 'Contribution must be positive and within allowed limits.' });
     }
     const goal = db.prepare('SELECT * FROM goals WHERE id = ? AND user_id = ?').get(id, user.id);
     if (!goal) return sendJson(res, 404, { error: 'Goal not found.' });
+    const nextGoalAmt = roundMoney(goal.current_amount + amount);
+    if (nextGoalAmt > MAX_ABS_BALANCE) {
+      return sendJson(res, 400, { error: 'Goal amount exceeds allowed limit.' });
+    }
     db.prepare('UPDATE goals SET current_amount = ? WHERE id = ? AND user_id = ?').run(
-      roundMoney(goal.current_amount + amount),
+      nextGoalAmt,
       id,
       user.id
     );
@@ -1314,7 +1343,7 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     const status =
       /not found/i.test(err.message) ? 404 :
-      /invalid|required|exceeds|must be|cannot be|insufficient|cannot transfer/i.test(err.message) ? 400 : 500;
+      /invalid|required|exceeds|must be|cannot|insufficient/i.test(err.message) ? 400 : 500;
     if (!res.headersSent) {
       sendJson(res, status, {
         error: status === 500 ? 'Internal server error.' : err.message,

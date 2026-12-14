@@ -1058,6 +1058,7 @@ function openEditAccountModal(acc) {
         <div class="field"><label>Last 4 Digits</label><input id="e-acc-last4" maxlength="4" value="${esc(acc.last_four)}" /></div>
         <div class="field"><label>APY / APR (%)</label><input id="e-acc-apy" type="number" step="0.01" value="${Number(acc.apy_or_apr)}" /></div>
       </div>
+      <p class="muted">Current balance: <strong class="money-val">${esc(fmtMoney(acc.balance))}</strong> (adjusted via transactions or transfers)</p>
       <button type="submit" class="btn btn-primary">Save Account Changes</button>
     </form>`,
     (body) => {
